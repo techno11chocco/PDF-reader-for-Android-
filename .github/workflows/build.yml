@@ -26,5 +26,5 @@ jobs:
         run: |
           cp project/app/build/outputs/apk/release/*.apk PdfReader.apk
           gh release create "v${{ github.run_number }}" PdfReader.apk \
-            --title "Версия 2.${{ github.run_number }}" \
+            --title "Версия 0.2.${{ github.run_number }}" \
             --notes "Сборка от $(date -u +%d.%m.%Y)"
