@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item android:id="@+id/action_open" android:title="@string/action_open" app:showAsAction="ifRoom" />
+    <item android:id="@+id/action_edit" android:title="@string/action_edit" app:showAsAction="ifRoom" />
+    <item android:id="@+id/action_save" android:title="@string/action_save" app:showAsAction="never" />
+    <item android:id="@+id/action_print" android:title="@string/action_print" app:showAsAction="never" />
+    <item android:id="@+id/action_label" android:title="@string/action_label" app:showAsAction="never" />
+    <item android:id="@+id/action_forms" android:title="@string/action_forms" app:showAsAction="never" />
+    <item android:id="@+id/action_goto" android:title="@string/action_goto" app:showAsAction="never" />
+    <item android:id="@+id/action_update" android:title="@string/action_update" app:showAsAction="never" />
+    <item android:id="@+id/action_language" android:title="@string/action_language" app:showAsAction="never" />
+</menu>

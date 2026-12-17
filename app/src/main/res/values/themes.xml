@@ -1,0 +1,83 @@
+<resources>
+    <!-- Шрифт Onest во всём интерфейсе -->
+    <style name="Theme.PdfReader" parent="Theme.Material3.DayNight">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+        <item name="textAppearanceDisplayLarge">@style/TextAppearance.Onest.DisplayLarge</item>
+        <item name="textAppearanceDisplayMedium">@style/TextAppearance.Onest.DisplayMedium</item>
+        <item name="textAppearanceDisplaySmall">@style/TextAppearance.Onest.DisplaySmall</item>
+        <item name="textAppearanceHeadlineLarge">@style/TextAppearance.Onest.HeadlineLarge</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.Onest.HeadlineMedium</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Onest.HeadlineSmall</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.Onest.TitleLarge</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Onest.TitleMedium</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.Onest.TitleSmall</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.Onest.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Onest.BodyMedium</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Onest.BodySmall</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.Onest.LabelLarge</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.Onest.LabelMedium</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.Onest.LabelSmall</item>
+    </style>
+
+    <style name="TextAppearance.Onest.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+    <style name="TextAppearance.Onest.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
+        <item name="fontFamily">@font/onest</item>
+        <item name="android:fontFamily">@font/onest</item>
+    </style>
+</resources>

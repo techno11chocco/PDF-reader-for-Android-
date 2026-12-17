@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">PDF Reader</string>
+    <string name="empty_hint">Нажмите, чтобы открыть PDF\n\nили выберите «Открыть с помощью…» в любом приложении</string>
+    <string name="action_open">Открыть</string>
+    <string name="action_goto">Перейти к странице</string>
+    <string name="error_open">Не удалось открыть файл</string>
+    <string name="error_empty">В документе нет страниц</string>
+    <string name="error_password">Файл защищён паролем — такие PDF не поддерживаются</string>
+    <string name="action_edit">Редактировать</string>
+    <string name="action_save">Сохранить копию</string>
+    <string name="action_forms">Заполнить форму</string>
+    <string name="action_print">Печать</string>
+    <string name="action_label">Печать на этикетки (Bluetooth)</string>
+    <string name="action_update">Проверить обновления</string>
+    <string name="action_language">Язык / Language</string>
+    <string name="done">Готово</string>
+    <string name="cancel">Отмена</string>
+    <string name="crop_aspect">📐 Под размер этикетки</string>
+    <string name="crop_whole">Вся страница</string>
+</resources>

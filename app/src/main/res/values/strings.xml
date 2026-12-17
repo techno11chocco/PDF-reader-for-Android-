@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">PDF Reader</string>
+    <string name="empty_hint">Tap to open a PDF\n\nor choose “Open with…” in any app</string>
+    <string name="action_open">Open</string>
+    <string name="action_goto">Go to page</string>
+    <string name="page_of">%1$d / %2$d</string>
+    <string name="error_open">Could not open the file</string>
+    <string name="error_empty">The document has no pages</string>
+    <string name="error_password">The file is password-protected — such PDFs are not supported</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_save">Save a copy</string>
+    <string name="action_forms">Fill in form</string>
+    <string name="action_print">Print</string>
+    <string name="action_label">Print labels (Bluetooth)</string>
+    <string name="action_update">Check for updates</string>
+    <string name="action_language">Language / Язык</string>
+    <string name="done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="crop_aspect">📐 Fit label size</string>
+    <string name="crop_whole">Whole page</string>
+</resources>
