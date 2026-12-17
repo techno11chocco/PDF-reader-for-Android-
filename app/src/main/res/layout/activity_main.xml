@@ -1,181 +1,221 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/reader_bg">
+    android:background="?attr/colorSurface"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
 
-    <com.example.pdfreader.ZoomRecyclerView
-        android:id="@+id/recycler"
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="?attr/actionBarSize"
+        app:titleTextAppearance="?attr/textAppearanceTitleMedium" />
 
-    <TextView
-        android:id="@+id/empty"
+    <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:gravity="center"
-        android:padding="32dp"
-        android:text="@string/empty_hint"
-        android:textColor="#DDDDDD"
-        android:textSize="18sp" />
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
-    <TextView
-        android:id="@+id/page_label"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="24dp"
-        android:background="@drawable/page_label_bg"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="6dp"
-        android:textColor="#FFFFFF"
-        android:textSize="14sp"
-        android:visibility="gone" />
+        <!-- Просмотр -->
+        <com.example.pdfreader.ZoomRecyclerView
+            android:id="@+id/recycler"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/reader_bg" />
 
-    <!-- Редактор страницы -->
-    <LinearLayout
-        android:id="@+id/editor_root"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/reader_bg"
-        android:orientation="vertical"
-        android:visibility="gone">
+        <TextView
+            android:id="@+id/empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@color/reader_bg"
+            android:drawableTop="@drawable/ic_folder_open"
+            android:drawablePadding="16dp"
+            android:gravity="center"
+            android:padding="32dp"
+            android:text="@string/empty_hint"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="@color/muted" />
 
+        <TextView
+            android:id="@+id/page_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="16dp"
+            android:background="@drawable/page_label_bg"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="5dp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="#FFFFFF"
+            android:visibility="gone" />
+
+        <!-- Редактор -->
         <LinearLayout
+            android:id="@+id/editor_root"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?android:attr/colorBackground"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurface"
+            android:orientation="vertical"
+            android:visibility="gone">
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/editor_prev"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="4dp">
+
+                <ImageButton
+                    android:id="@+id/editor_prev"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="‹"
+                    android:src="@drawable/ic_chevron_left" />
+
+                <TextView
+                    android:id="@+id/editor_page"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <ImageButton
+                    android:id="@+id/editor_next"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="›"
+                    android:src="@drawable/ic_chevron_right" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <ImageButton
+                    android:id="@+id/editor_delete"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="delete"
+                    android:src="@drawable/ic_trash"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/editor_undo"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="undo"
+                    android:src="@drawable/ic_arrow_back_up" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/editor_done"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/done"
+                    android:textColor="@color/accent" />
+            </LinearLayout>
+
+            <com.example.pdfreader.EditorView
+                android:id="@+id/editor"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@color/reader_bg" />
+
+            <LinearLayout
+                android:id="@+id/color_row"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="‹" />
-
-            <TextView
-                android:id="@+id/editor_page"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/editor_next"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="›" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/editor_done"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/done" />
-        </LinearLayout>
-
-        <com.example.pdfreader.EditorView
-            android:id="@+id/editor"
-            android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?android:attr/colorBackground"
-            android:scrollbars="none">
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:paddingTop="10dp" />
 
             <LinearLayout
                 android:id="@+id/tool_bar"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
-                android:padding="6dp" />
-        </HorizontalScrollView>
-    </LinearLayout>
-    <!-- Выбор области для печати этикетки -->
-    <LinearLayout
-        android:id="@+id/crop_root"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:background="@color/reader_bg"
-        android:orientation="vertical"
-        android:visibility="gone">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?android:attr/colorBackground"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/crop_prev"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="‹" />
-
-            <TextView
-                android:id="@+id/crop_page"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="12dp"
-                android:textAppearance="?attr/textAppearanceBodyLarge" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/crop_next"
-                style="?attr/materialButtonOutlinedStyle"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="›" />
-
-            <View
-                android:layout_width="0dp"
-                android:layout_height="1dp"
-                android:layout_weight="1" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/crop_done"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/done" />
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="6dp" />
         </LinearLayout>
 
-        <com.example.pdfreader.CropView
-            android:id="@+id/crop_view"
+        <!-- Выбор области для этикетки -->
+        <LinearLayout
+            android:id="@+id/crop_root"
             android:layout_width="match_parent"
-            android:layout_height="0dp"
-            android:layout_weight="1" />
-
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?android:attr/colorBackground"
-            android:scrollbars="none">
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurface"
+            android:orientation="vertical"
+            android:visibility="gone">
 
             <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:padding="6dp">
+                android:paddingHorizontal="4dp">
+
+                <ImageButton
+                    android:id="@+id/crop_prev"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="‹"
+                    android:src="@drawable/ic_chevron_left" />
+
+                <TextView
+                    android:id="@+id/crop_page"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+
+                <ImageButton
+                    android:id="@+id/crop_next"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="›"
+                    android:src="@drawable/ic_chevron_right" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/crop_done"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/done"
+                    android:textColor="@color/accent" />
+            </LinearLayout>
+
+            <com.example.pdfreader.CropView
+                android:id="@+id/crop_view"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@color/reader_bg" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:orientation="horizontal"
+                android:padding="8dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/crop_aspect"
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="8dp"
                     android:text="@string/crop_aspect" />
 
                 <com.google.android.material.button.MaterialButton
@@ -183,16 +223,94 @@
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
+                    android:layout_marginEnd="8dp"
                     android:text="@string/crop_whole" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/crop_cancel"
-                    style="?attr/materialButtonOutlinedStyle"
+                    style="?attr/borderlessButtonStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/cancel" />
             </LinearLayout>
-        </HorizontalScrollView>
-    </LinearLayout>
-</FrameLayout>
+        </LinearLayout>
+
+        <!-- Печать этикетки -->
+        <LinearLayout
+            android:id="@+id/label_root"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="?attr/colorSurface"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="56dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingHorizontal="4dp">
+
+                <ImageButton
+                    android:id="@+id/label_back"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:contentDescription="back"
+                    android:src="@drawable/ic_chevron_left" />
+
+                <TextView
+                    android:id="@+id/label_title"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="?attr/textAppearanceTitleMedium" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@color/reader_bg"
+                android:padding="20dp">
+
+                <ImageView
+                    android:id="@+id/label_preview"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:adjustViewBounds="true"
+                    android:background="@drawable/label_paper"
+                    android:contentDescription="preview"
+                    android:padding="1dp"
+                    android:scaleType="fitCenter" />
+            </FrameLayout>
+
+            <LinearLayout
+                android:id="@+id/label_rows"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="20dp"
+                android:paddingTop="8dp" />
+
+            <TextView
+                android:id="@+id/label_print"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:layout_margin="16dp"
+                android:background="@drawable/print_button_bg"
+                android:gravity="center"
+                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textColor="@color/on_ink" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Нижняя навигация просмотра -->
+    <LinearLayout
+        android:id="@+id/bottom_nav"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/hairline_top"
+        android:orientation="horizontal"
+        android:paddingVertical="6dp" />
+</LinearLayout>
