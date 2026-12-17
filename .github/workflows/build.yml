@@ -25,6 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp project/app/build/outputs/apk/release/*.apk PdfReader.apk
+          if [ -f project/RELEASE_NOTES.md ]; then NOTES=(--notes-file project/RELEASE_NOTES.md); else NOTES=(--notes "Сборка от $(date -u +%d.%m.%Y)"); fi
           gh release create "v${{ github.run_number }}" PdfReader.apk \
             --title "Версия 0.2.${{ github.run_number }}" \
-            --notes "Сборка от $(date -u +%d.%m.%Y)"
+            "${NOTES[@]}"
