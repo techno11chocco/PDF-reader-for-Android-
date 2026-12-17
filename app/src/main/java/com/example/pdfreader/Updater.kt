@@ -1,13 +1,7 @@
 package com.example.pdfreader
 
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import org.json.JSONObject
-import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -62,75 +56,12 @@ object Updater {
             }
             return Release(
                 build = build,
-                name = json.optString("name").ifBlank { tr("Версия 2.$build", "Version 2.$build") },
+                name = json.optString("name").ifBlank { tr("Версия 0.2.$build", "Version 0.2.$build") },
                 notes = json.optString("body"),
                 apkUrl = apk ?: return null
             )
         } finally {
             conn.disconnect()
         }
-    }
-
-    /** Блокирующий вызов: скачивает APK, сообщая прогресс в процентах (-1 — размер неизвестен). */
-    fun download(context: Context, release: Release, onProgress: (Int) -> Unit): File {
-        val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
-        val file = File(dir, "PdfReader-${release.build}.apk")
-        var url = URL(release.apkUrl)
-        var conn: HttpURLConnection
-        var redirects = 0
-        while (true) {
-            conn = url.openConnection() as HttpURLConnection
-            conn.instanceFollowRedirects = true
-            conn.connectTimeout = 15_000
-            conn.readTimeout = 30_000
-            val code = conn.responseCode
-            if (code in 300..399 && redirects++ < 5) {
-                url = URL(url, conn.getHeaderField("Location"))
-                conn.disconnect()
-                continue
-            }
-            if (code != 200) { conn.disconnect(); throw IOException(tr("ошибка загрузки: $code", "download error: $code")) }
-            break
-        }
-        try {
-            val total = conn.contentLengthLong
-            conn.inputStream.use { input ->
-                file.outputStream().use { out ->
-                    val buf = ByteArray(1 shl 16)
-                    var done = 0L
-                    var lastPct = -2
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        val pct = if (total > 0) (done * 100 / total).toInt() else -1
-                        if (pct != lastPct) { lastPct = pct; onProgress(pct) }
-                    }
-                }
-            }
-        } finally {
-            conn.disconnect()
-        }
-        return file
-    }
-
-    /** Разрешено ли приложению ставить APK (Android 8+ спрашивает отдельно). */
-    fun canInstall(context: Context) = context.packageManager.canRequestPackageInstalls()
-
-    fun openInstallPermissionSettings(context: Context) {
-        context.startActivity(
-            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}"))
-        )
-    }
-
-    fun install(context: Context, apk: File) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", apk)
-        val intent = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        @Suppress("unused") val sdk = Build.VERSION.SDK_INT
-        context.startActivity(intent)
     }
 }

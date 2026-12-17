@@ -8,14 +8,15 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.pdfreader"
+        // Своё имя пакета (com.example.* Play Защита считает подозрительным)
+        applicationId = "com.techno11chocco.pdfreader"
         minSdk = 26
         targetSdk = 34
         // Номер сборки GitHub растёт с каждым запуском — каждый APK новее предыдущего.
         // +1000: новый репозиторий начинает счёт с 1, а версия должна быть выше уже установленной
         val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         versionCode = 1000 + build
-        versionName = "2.$build"
+        versionName = "0.2.$build"
         // Откуда проверять обновления: репозиторий, в котором идёт сборка (ваш-логин/имя)
         val repo = System.getenv("GITHUB_REPOSITORY") ?: ""
         buildConfigField("String", "UPDATE_REPO", "\"$repo\"")

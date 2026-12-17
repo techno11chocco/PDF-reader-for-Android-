@@ -1,4 +1,10 @@
 <resources>
-    <color name="reader_bg">#3A3A3A</color>
+    <color name="reader_bg">#ECECEC</color>
+    <color name="accent">#185FA5</color>
+    <color name="ink">#1F1F1F</color>
+    <color name="on_ink">#FFFFFF</color>
+    <color name="muted">#757575</color>
+    <color name="hairline">#1F000000</color>
+    <color name="pill_bg">#E62C2C2C</color>
     <color name="icon_bg">#D32F2F</color>
 </resources>
