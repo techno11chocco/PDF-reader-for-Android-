@@ -17,4 +17,10 @@
     <string name="cancel">Отмена</string>
     <string name="crop_aspect">📐 Под размер этикетки</string>
     <string name="crop_whole">Вся страница</string>
+    <string name="action_search">Поиск</string>
+    <string name="action_outline">Оглавление</string>
+    <string name="search_hint">Найти в документе</string>
+    <string name="crop_add">Добавить</string>
+    <string name="crop_all">На все страницы</string>
+    <string name="crop_remove">Убрать</string>
 </resources>

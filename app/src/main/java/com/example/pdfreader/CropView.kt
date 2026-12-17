@@ -27,6 +27,9 @@ class CropView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     var onChanged: (() -> Unit)? = null
+    /** Область этой страницы уже добавлена в список печати. */
+    var saved = false
+        set(v) { field = v; invalidate() }
 
     var page = 0
         private set
@@ -93,6 +96,14 @@ class CropView @JvmOverloads constructor(
 
     fun selectWholePage() { crop.set(0f, 0f, pageW, pageH); invalidate(); onChanged?.invoke() }
 
+    /** Подогнать рамку под страницу другого размера (для «на все страницы» и переноса рамки). */
+    fun fitted(r: RectF, w: Float, h: Float): RectF {
+        val out = RectF(r)
+        out.intersect(0f, 0f, w, h)
+        if (out.width() < 5f || out.height() < 5f) out.set(0f, 0f, w, h)
+        return out
+    }
+
     private fun keepInside() {
         val dx = when { crop.left < 0 -> -crop.left; crop.right > pageW -> pageW - crop.right; else -> 0f }
         val dy = when { crop.top < 0 -> -crop.top; crop.bottom > pageH -> pageH - crop.bottom; else -> 0f }
@@ -137,7 +148,8 @@ class CropView @JvmOverloads constructor(
         canvas.restore()
 
         // размер в миллиметрах
-        val label = tr("%.0f × %.0f мм", "%.0f × %.0f mm").format(crop.width() * MM_PER_PT, crop.height() * MM_PER_PT)
+        val label = tr("%.0f × %.0f мм", "%.0f × %.0f mm").format(crop.width() * MM_PER_PT, crop.height() * MM_PER_PT) +
+            if (saved) tr(" · добавлена", " · added") else ""
         val tw = text.measureText(label)
         val x = 12 * density; val y = 12 * density
         canvas.drawRect(x - 6 * density, y - 2 * density, x + tw + 6 * density, y + text.textSize + 6 * density, textBg)

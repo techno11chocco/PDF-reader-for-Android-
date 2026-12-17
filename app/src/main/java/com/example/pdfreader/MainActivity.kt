@@ -71,6 +71,14 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     private lateinit var moreButton: TextView
     private lateinit var btnDelete: View
     private lateinit var btnUndo: View
+    private lateinit var searchBar: View
+    private lateinit var searchInput: EditText
+    private lateinit var searchCount: TextView
+    private var searchActive = false
+    private var search: SearchState? = null
+    private var pageTexts: List<PageText>? = null
+    private var outline: List<OutlineEntry>? = null
+    private var searchJob: kotlinx.coroutines.Job? = null
     private var labelFromEditor = false
     private var labelUseCrop = false
     private var labelPagesText = ""
@@ -91,7 +99,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     private lateinit var cropView: CropView
     private lateinit var cropPageLabel: TextView
     /** Выделенная для печати этикетки область: страница + прямоугольник в пунктах. */
-    private var labelCrop: Pair<Int, RectF>? = null
+    /** Области для печати этикеток: страница → рамка (одна на страницу). */
+    private var labelAreas = java.util.TreeMap<Int, RectF>()
+    private var cropDraft = java.util.TreeMap<Int, RectF>()
+    private var lastCropRect: RectF? = null
+    private lateinit var cropCount: TextView
     private var textColor = Color.BLACK
     private var lastTextSize = 12f
     private val prefs by lazy { getSharedPreferences("reader", MODE_PRIVATE) }
@@ -128,7 +140,15 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         setContentView(R.layout.activity_main)
         toolbar = findViewById(R.id.toolbar)
         setSupportActionBar(toolbar)
+        tintSystemBars()
         bottomNav = findViewById(R.id.bottom_nav)
+        searchBar = findViewById(R.id.search_bar)
+        searchInput = findViewById(R.id.search_input)
+        searchCount = findViewById(R.id.search_count)
+        findViewById<View>(R.id.search_close).setOnClickListener { closeSearch() }
+        findViewById<View>(R.id.search_prev).setOnClickListener { stepSearch(-1) }
+        findViewById<View>(R.id.search_next).setOnClickListener { stepSearch(+1) }
+        searchInput.setOnEditorActionListener { _, _, _ -> runSearch(searchInput.text.toString()); true }
         colorRow = findViewById(R.id.color_row)
         labelRoot = findViewById(R.id.label_root)
         labelRows = findViewById(R.id.label_rows)
@@ -183,6 +203,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         cropRoot = findViewById(R.id.crop_root)
         cropView = findViewById(R.id.crop_view)
         cropPageLabel = findViewById(R.id.crop_page)
+        cropCount = findViewById(R.id.crop_count)
         cropView.onChanged = { updateCropLabel() }
         findViewById<View>(R.id.crop_prev).setOnClickListener { showCropPage(cropView.page - 1) }
         findViewById<View>(R.id.crop_next).setOnClickListener { showCropPage(cropView.page + 1) }
@@ -192,9 +213,17 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             val p = getSharedPreferences("label", MODE_PRIVATE)
             cropView.matchAspect(p.getInt("w", 100), p.getInt("h", 150))
         }
+        findViewById<View>(R.id.crop_add).setOnClickListener { addCropArea(advance = true) }
+        findViewById<View>(R.id.crop_remove).setOnClickListener {
+            cropDraft.remove(cropView.page)
+            cropView.saved = false
+            updateCropLabel()
+        }
+        findViewById<View>(R.id.crop_all).setOnClickListener { applyCropToAllPages() }
         findViewById<View>(R.id.crop_done).setOnClickListener {
-            labelCrop = cropView.page to RectF(cropView.crop)
-            labelUseCrop = true
+            addCropArea(advance = false)
+            labelAreas = java.util.TreeMap(cropDraft)
+            labelUseCrop = labelAreas.isNotEmpty()
             closeCrop()
         }
 
@@ -204,6 +233,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                     cropRoot.visibility == View.VISIBLE -> closeCrop()
                     labelRoot.visibility == View.VISIBLE -> closeLabelScreen()
                     editorRoot.visibility == View.VISIBLE -> exitEditor()
+                    searchActive -> closeSearch()
                     session?.hasChanges == true -> confirmDiscard { finish() }
                     else -> finish()
                 }
@@ -232,7 +262,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val doc = document ?: return
         val page = currentPage()
         recycler.resetZoom()
-        recycler.adapter = PageAdapter(doc, lifecycleScope, { session }, { links })
+        recycler.adapter = PageAdapter(doc, lifecycleScope, { session }, { links }, { search })
         layoutManager.scrollToPositionWithOffset(page, 0)
     }
 
@@ -272,14 +302,20 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             currentName = displayName(uri) ?: getString(R.string.app_name)
             session = EditSession(doc.pageSizes)
             links = null
-            labelCrop = null
+            pageTexts = null
+            outline = null
+            search = null
+            searchJob?.cancel()
+            searchActive = false
+            labelAreas.clear()
+            lastCropRect = null
             labelUseCrop = false
             title = currentName
             showScreen(Screen.VIEWER)
             recycler.resetZoom()
 
             val startPage = (page ?: prefs.getInt(pageKey(uri), 0)).coerceIn(0, doc.pageCount - 1)
-            recycler.adapter = PageAdapter(doc, lifecycleScope, { session }, { links })
+            recycler.adapter = PageAdapter(doc, lifecycleScope, { session }, { links }, { search })
             layoutManager.scrollToPositionWithOffset(startPage, 0)
             updatePageLabel(startPage)
             invalidateOptionsMenu()
@@ -357,6 +393,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         val hasDoc = document != null
         menu.findItem(R.id.action_forms)?.isVisible = hasDoc
+        menu.findItem(R.id.action_search)?.isVisible = hasDoc
+        menu.findItem(R.id.action_outline)?.isVisible = hasDoc
         menu.findItem(R.id.action_goto)?.isVisible = hasDoc
         menu.findItem(R.id.action_save)?.isVisible = session?.hasChanges == true
         return super.onPrepareOptionsMenu(menu)
@@ -369,7 +407,150 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         R.id.action_goto -> { showGoToPage(); true }
         R.id.action_update -> { checkForUpdates(manual = true); true }
         R.id.action_language -> { chooseLanguage(); true }
+        R.id.action_search -> { openSearch(); true }
+        R.id.action_outline -> { showOutline(); true }
         else -> super.onOptionsItemSelected(item)
+    }
+
+    // ------------------------------------------------------------------ поиск
+
+    private fun openSearch() {
+        if (document == null) return
+        searchActive = true
+        showScreen(Screen.VIEWER)
+        searchInput.requestFocus()
+        searchInput.selectAll()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideKeyboard() {
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(searchInput.windowToken, 0)
+    }
+
+    private fun closeSearch() {
+        hideKeyboard()
+        searchJob?.cancel()
+        searchActive = false
+        search = null
+        searchCount.text = ""
+        showScreen(Screen.VIEWER)
+        recycler.adapter?.notifyDataSetChanged()
+    }
+
+    private fun runSearch(query: String) {
+        val doc = document ?: return
+        if (query.isBlank()) return
+        hideKeyboard()
+        searchJob?.cancel()
+        searchJob = lifecycleScope.launch {
+            val pd = ensurePdDoc(silent = false) ?: return@launch
+            if (pageTexts == null) {
+                searchCount.text = "…"
+                toast(tr("Читаю текст документа…", "Reading the document text…"))
+                val texts = withContext(pdfDispatcher) { extractText(pd) }
+                if (document !== doc) return@launch
+                pageTexts = texts
+            }
+            val texts = pageTexts ?: return@launch
+            if (texts.all { it.text.isBlank() }) {
+                searchCount.text = ""
+                toast(tr("В документе нет текста — похоже, это скан", "The document has no text — it looks like a scan"))
+                return@launch
+            }
+            val hits = withContext(Dispatchers.Default) { searchText(texts, query) }
+            if (hits.isEmpty()) {
+                search = null
+                searchCount.text = "0"
+                recycler.adapter?.notifyDataSetChanged()
+                toast(tr("Ничего не найдено", "No matches"))
+                return@launch
+            }
+            // начинаем с ближайшего совпадения от текущей страницы
+            val here = currentPage()
+            val start = hits.indexOfFirst { it.page >= here }.let { if (it < 0) 0 else it }
+            search = SearchState(hits, start)
+            showHit()
+        }
+    }
+
+    private fun stepSearch(delta: Int) {
+        val st = search
+        if (st == null) { runSearch(searchInput.text.toString()); return }
+        st.index = (st.index + delta + st.hits.size) % st.hits.size
+        showHit()
+    }
+
+    private fun showHit() {
+        val st = search ?: return
+        val doc = document ?: return
+        val hit = st.hits[st.index]
+        searchCount.text = "${st.index + 1}/${st.hits.size}"
+        recycler.resetZoom()
+        recycler.adapter?.notifyDataSetChanged()
+        val pageWidthPt = doc.pageSizes[hit.page].first.toFloat()
+        val k = if (recycler.width > 0) recycler.width / pageWidthPt else 1f
+        val topPx = (hit.rects.firstOrNull()?.top ?: 0f) * k
+        layoutManager.scrollToPositionWithOffset(hit.page, -(topPx - recycler.height / 3f).toInt().coerceAtLeast(0))
+        updatePageLabel(hit.page)
+    }
+
+    // ------------------------------------------------------------------ оглавление
+
+    private fun showOutline() {
+        val doc = document ?: return
+        lifecycleScope.launch {
+            val entries = outline ?: run {
+                val pd = ensurePdDoc(silent = false) ?: return@launch
+                withContext(pdfDispatcher) { readOutline(pd) }.also { if (document === doc) outline = it }
+            }
+            if (entries.isEmpty()) { toast(tr("В документе нет оглавления", "This document has no contents")); return@launch }
+            val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this@MainActivity)
+            val list = android.widget.ListView(this@MainActivity).apply {
+                divider = null
+                adapter = object : android.widget.BaseAdapter() {
+                    override fun getCount() = entries.size
+                    override fun getItem(position: Int) = entries[position]
+                    override fun getItemId(position: Int) = position.toLong()
+                    override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                        val e = entries[position]
+                        val row = (convertView as? LinearLayout) ?: LinearLayout(this@MainActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            addView(TextView(this@MainActivity).apply {
+                                textSize = 15f
+                                setTextColor(getColor(R.color.ink))
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            })
+                            addView(TextView(this@MainActivity).apply {
+                                textSize = 13f
+                                setTextColor(getColor(R.color.muted))
+                                setPadding((12 * dp).toInt(), 0, 0, 0)
+                            })
+                        }
+                        row.setPadding(((20 + 16 * e.depth.coerceAtMost(4)) * dp).toInt(), (11 * dp).toInt(), (20 * dp).toInt(), (11 * dp).toInt())
+                        (row.getChildAt(0) as TextView).apply {
+                            text = e.title
+                            typeface = androidx.core.content.res.ResourcesCompat.getFont(
+                                this@MainActivity, if (e.depth == 0) R.font.onest_medium else R.font.onest_regular)
+                        }
+                        (row.getChildAt(1) as TextView).text = e.page?.let { (it + 1).toString() } ?: ""
+                        return row
+                    }
+                }
+                setOnItemClickListener { _, _, position, _ ->
+                    val target = entries[position].page ?: return@setOnItemClickListener
+                    sheet.dismiss()
+                    recycler.resetZoom()
+                    layoutManager.scrollToPositionWithOffset(target.coerceIn(0, doc.pageCount - 1), 0)
+                    updatePageLabel(target)
+                }
+            }
+            sheet.setContentView(list)
+            sheet.behavior.peekHeight = (resources.displayMetrics.heightPixels * 0.6f).toInt()
+            sheet.show()
+        }
     }
 
     // ------------------------------------------------------------------ язык
@@ -411,7 +592,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                     .setTitle(tr("Доступно обновление", "Update available"))
                     .setMessage(buildString {
                         append(tr("${release.name}\nУ вас: 0.2.${Updater.currentBuild}", "${release.name}\nInstalled: 0.2.${Updater.currentBuild}"))
-                        if (release.notes.isNotBlank()) append("\n\n").append(release.notes.trim())
+                        val notes = Updater.formatNotes(release.notes)
+                        if (notes.isNotBlank()) append("\n\n").append(notes)
                     })
                     .setPositiveButton(tr("Обновить", "Update")) { _, _ -> downloadUpdate(release) }
                     .setNeutralButton(tr("Пропустить", "Skip")) { _, _ -> Updater.skip(this@MainActivity, release.build) }
@@ -495,7 +677,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     private fun showScreen(screen: Screen) {
         val viewer = screen == Screen.VIEWER
-        toolbar.visibility = if (viewer) View.VISIBLE else View.GONE
+        toolbar.visibility = if (viewer && !searchActive) View.VISIBLE else View.GONE
+        searchBar.visibility = if (viewer && searchActive) View.VISIBLE else View.GONE
         bottomNav.visibility = if (viewer) View.VISIBLE else View.GONE
         recycler.visibility = if (viewer) View.VISIBLE else View.GONE
         emptyView.visibility = if (viewer && document == null) View.VISIBLE else View.GONE
@@ -503,6 +686,20 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         editorRoot.visibility = if (screen == Screen.EDITOR) View.VISIBLE else View.GONE
         cropRoot.visibility = if (screen == Screen.CROP) View.VISIBLE else View.GONE
         labelRoot.visibility = if (screen == Screen.LABEL) View.VISIBLE else View.GONE
+    }
+
+    /** Полоски уведомлений и навигации — цвета фона приложения, значки тёмные или светлые по теме. */
+    private fun tintSystemBars() {
+        val tv = android.util.TypedValue()
+        theme.resolveAttribute(com.google.android.material.R.attr.colorSurface, tv, true)
+        val surface = tv.data
+        window.statusBarColor = surface
+        window.navigationBarColor = surface
+        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !night
+            isAppearanceLightNavigationBars = !night
+        }
     }
 
     private val dp get() = resources.displayMetrics.density
@@ -1080,8 +1277,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     /** Страницы, которые уйдут на печать. */
     private fun labelPages(): List<Int> {
         val doc = document ?: return emptyList()
-        val crop = labelCrop
-        return if (labelUseCrop && crop != null) listOf(crop.first) else parsePages(labelPagesText, doc.pageCount)
+        return if (labelUseCrop && labelAreas.isNotEmpty()) labelAreas.keys.toList()
+        else parsePages(labelPagesText, doc.pageCount)
     }
 
     private fun labelRow(title: String, value: String, valueAccent: Boolean = false, onClick: (() -> Unit)?): View {
@@ -1149,24 +1346,32 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         labelRows.addView(labelRow(tr("Размер", "Size"), "${s.widthMm} × ${s.heightMm} " + tr("мм", "mm")) { chooseLabelSize() })
 
         // область
-        val crop = labelCrop
-        val areaValue = if (labelUseCrop && crop != null)
-            tr("Стр. ${crop.first + 1}, ", "P. ${crop.first + 1}, ") +
-                "%.0f×%.0f ".format(crop.second.width() * CropView.MM_PER_PT, crop.second.height() * CropView.MM_PER_PT) + tr("мм", "mm")
-        else tr("Вся страница", "Whole page")
+        val useAreas = labelUseCrop && labelAreas.isNotEmpty()
+        val areaValue = when {
+            !useAreas -> tr("Вся страница", "Whole page")
+            labelAreas.size == 1 -> labelAreas.entries.first().let { (pg, r) ->
+                tr("Стр. ${pg + 1}, ", "P. ${pg + 1}, ") +
+                    "%.0f×%.0f ".format(r.width() * CropView.MM_PER_PT, r.height() * CropView.MM_PER_PT) + tr("мм", "mm")
+            }
+            else -> tr("Областей: ${labelAreas.size}", "Areas: ${labelAreas.size}")
+        }
         labelRows.addView(labelRow(tr("Область", "Area"), areaValue, true) {
-            val options = arrayOf(tr("Вся страница", "Whole page"), tr("Выбрать область…", "Select area…"))
+            val options = mutableListOf(tr("Вся страница", "Whole page"), tr("Выбрать области…", "Select areas…"))
+            if (labelAreas.isNotEmpty()) options += tr("Список областей…", "Area list…")
             AlertDialog.Builder(this)
                 .setTitle(tr("Что печатать", "What to print"))
-                .setItems(options) { _, i ->
-                    if (i == 0) { labelUseCrop = false; refreshLabelScreen() }
-                    else openCrop(labelCrop?.first ?: labelPages().firstOrNull() ?: currentPage())
+                .setItems(options.toTypedArray()) { _, i ->
+                    when (i) {
+                        0 -> { labelUseCrop = false; refreshLabelScreen() }
+                        1 -> openCrop(if (labelAreas.isNotEmpty()) labelAreas.firstKey() else labelPages().firstOrNull() ?: currentPage())
+                        else -> showAreaList()
+                    }
                 }
                 .show()
         })
 
         // страницы (только для печати целых страниц)
-        if (!(labelUseCrop && crop != null)) {
+        if (!useAreas) {
             val pagesValue = if (labelPagesText.isBlank()) tr("Все (${doc.pageCount})", "All (${doc.pageCount})") else labelPagesText
             labelRows.addView(labelRow(tr("Страницы", "Pages"), pagesValue) {
                 val input = EditText(this).apply {
@@ -1337,7 +1542,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val doc = document ?: return
         val s = labelSettings()
         val index = labelPages().firstOrNull() ?: run { labelPreview.setImageDrawable(null); return }
-        val region = if (labelUseCrop) labelCrop?.second else null
+        val region = if (labelUseCrop) labelAreas[index] else null
         val size = doc.pageSizes[index]
         val pw = region?.width() ?: size.first.toFloat()
         val ph = region?.height() ?: size.second.toFloat()
@@ -1369,8 +1574,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         labelPrefs.edit().putString("addr", printer.address).apply()
         val pages = labelPages()
         if (pages.isEmpty()) { toast(tr("Не понял, какие страницы печатать", "Could not understand which pages to print")); return }
-        val region = if (labelUseCrop) labelCrop?.second else null
-        runLabelJob(btAdapter!!, printer, labelSettings(), pages, region)
+        val items = pages.map { it to (if (labelUseCrop) labelAreas[it]?.let(::RectF) else null) }
+        runLabelJob(btAdapter!!, printer, labelSettings(), items)
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -1378,8 +1583,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         adapter: android.bluetooth.BluetoothAdapter,
         device: BluetoothDevice,
         settings: LabelSettings,
-        pages: List<Int>,
-        region: RectF? = null
+        items: List<Pair<Int, RectF?>>
     ) {
         val doc = document ?: return
         val s = session
@@ -1392,7 +1596,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                         BluetoothPrinter.write(out, Tspl.header(settings))
                         val w = settings.widthDots
                         val h = settings.heightDots
-                        for ((n, index) in pages.withIndex()) {
+                        for ((n, item) in items.withIndex()) {
+                            val (index, region) = item
                             val size = doc.pageSizes[index]
                             val pw = region?.width() ?: size.first.toFloat()
                             val ph = region?.height() ?: size.second.toFloat()
@@ -1404,7 +1609,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                                 val c = Canvas(bmp)
                                 c.concat(matrix)
                                 EditRenderer.draw(c, s, index)
-                                toast(tr("Печать: ${n + 1} из ${pages.size}", "Printing: ${n + 1} of ${pages.size}"))
+                                toast(tr("Печать: ${n + 1} из ${items.size}", "Printing: ${n + 1} of ${items.size}"))
                             }
                             BluetoothPrinter.write(out, Tspl.label(bmp, settings))
                             bmp.recycle()
@@ -1425,6 +1630,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     private fun openCrop(page: Int) {
         if (document == null) return
+        cropDraft = java.util.TreeMap(labelAreas.mapValues { RectF(it.value) })
         showScreen(Screen.CROP)
         showCropPage(page)
         toast(tr("Растяните рамку за углы или нарисуйте новую пальцем. Два пальца — увеличить", "Drag the frame corners or draw a new one. Two fingers to zoom"))
@@ -1434,8 +1640,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val doc = document ?: return
         if (index < 0 || index >= doc.pageCount) return
         val (w, h) = doc.pageSizes[index]
-        val initial = labelCrop?.takeIf { it.first == index }?.second
+        // своя область страницы, иначе — рамка с прошлой страницы на том же месте
+        val initial = cropDraft[index] ?: lastCropRect?.let { cropView.fitted(it, w.toFloat(), h.toFloat()) }
         cropView.showPage(index, w, h, doc.cached(index), initial)
+        cropView.saved = cropDraft.containsKey(index)
+        updateCropLabel()
         cropPageLabel.text = tr("Стр. ${index + 1} из ${doc.pageCount}", "Page ${index + 1} of ${doc.pageCount}")
         if (doc.cached(index) == null) {
             lifecycleScope.launch {
@@ -1446,7 +1655,61 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
     }
 
-    private fun updateCropLabel() {}
+    private fun updateCropLabel() {
+        if (!::cropCount.isInitialized) return
+        cropCount.text = if (cropDraft.isEmpty()) "" else tr("Обл.: ${cropDraft.size}", "Areas: ${cropDraft.size}")
+    }
+
+    /** Запомнить рамку текущей страницы; advance — сразу перейти к следующей странице. */
+    private fun addCropArea(advance: Boolean) {
+        val doc = document ?: return
+        val page = cropView.page
+        cropDraft[page] = RectF(cropView.crop)
+        lastCropRect = RectF(cropView.crop)
+        cropView.saved = true
+        updateCropLabel()
+        if (advance) {
+            if (page + 1 < doc.pageCount) {
+                showCropPage(page + 1)
+                toast(tr("Стр. ${page + 1} добавлена. Отметьте область на следующей", "Page ${page + 1} added. Mark the area on the next one"))
+            } else toast(tr("Стр. ${page + 1} добавлена. Это последняя страница", "Page ${page + 1} added. This is the last page"))
+        }
+    }
+
+    /** Та же рамка на каждой странице — для одинаковых документов (накладные, акты). */
+    private fun applyCropToAllPages() {
+        val doc = document ?: return
+        val r = RectF(cropView.crop)
+        lastCropRect = RectF(r)
+        for (i in 0 until doc.pageCount) {
+            val (w, h) = doc.pageSizes[i]
+            cropDraft[i] = cropView.fitted(r, w.toFloat(), h.toFloat())
+        }
+        cropView.saved = true
+        updateCropLabel()
+        toast(tr("Область добавлена на все страницы: ${doc.pageCount}", "Area added to all ${doc.pageCount} pages"))
+    }
+
+    /** Список выбранных областей: снять галочку — убрать из печати. */
+    private fun showAreaList() {
+        val entries = labelAreas.entries.toList()
+        if (entries.isEmpty()) return
+        val names = entries.map { (pg, r) ->
+            tr("Стр. ${pg + 1} — ", "P. ${pg + 1} — ") +
+                "%.0f×%.0f ".format(r.width() * CropView.MM_PER_PT, r.height() * CropView.MM_PER_PT) + tr("мм", "mm")
+        }.toTypedArray()
+        val checked = BooleanArray(entries.size) { true }
+        AlertDialog.Builder(this)
+            .setTitle(tr("Области для печати", "Areas to print"))
+            .setMultiChoiceItems(names, checked) { _, i, v -> checked[i] = v }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                entries.forEachIndexed { i, e -> if (!checked[i]) labelAreas.remove(e.key) }
+                if (labelAreas.isEmpty()) labelUseCrop = false
+                refreshLabelScreen()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
 
     /** Выбор области всегда открывается с экрана этикетки — туда и возвращаемся. */
     private fun closeCrop() {

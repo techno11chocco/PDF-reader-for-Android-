@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
@@ -19,6 +20,11 @@ class PageView(context: Context) : androidx.appcompat.widget.AppCompatImageView(
     var pageWidthPt = 1f
     var session: EditSession? = null
     var links: List<PdfLink> = emptyList()
+    /** Совпадения поиска на этой странице и текущее (оно ярче). */
+    var hits: List<RectF> = emptyList()
+    var currentHit: List<RectF> = emptyList()
+    private val hitPaint = android.graphics.Paint().apply { color = android.graphics.Color.argb(90, 255, 214, 0) }
+    private val currentPaint = android.graphics.Paint().apply { color = android.graphics.Color.argb(130, 255, 120, 0) }
     private val linkPaint = android.graphics.Paint().apply { color = android.graphics.Color.argb(28, 33, 150, 243) }
 
     override fun onDraw(canvas: Canvas) {
@@ -29,6 +35,14 @@ class PageView(context: Context) : androidx.appcompat.widget.AppCompatImageView(
             val k = width / pageWidthPt
             canvas.scale(k, k)
             for (l in links) canvas.drawRect(l.rect, linkPaint)
+            canvas.restore()
+        }
+        if (hits.isNotEmpty() || currentHit.isNotEmpty()) {
+            canvas.save()
+            val k = width / pageWidthPt
+            canvas.scale(k, k)
+            for (r in hits) canvas.drawRect(r, hitPaint)
+            for (r in currentHit) canvas.drawRect(r, currentPaint)
             canvas.restore()
         }
         val s = session ?: return
@@ -45,7 +59,8 @@ class PageAdapter(
     private val doc: PdfDocument,
     private val scope: CoroutineScope,
     private val session: () -> EditSession?,
-    private val links: () -> List<List<PdfLink>>? = { null }
+    private val links: () -> List<List<PdfLink>>? = { null },
+    private val search: () -> SearchState? = { null }
 ) : RecyclerView.Adapter<PageAdapter.Holder>() {
 
     // Ширину берём у самого списка в момент показа страниц,
@@ -90,6 +105,10 @@ class PageAdapter(
         holder.image.pageWidthPt = w.toFloat()
         holder.image.session = session()
         holder.image.links = links()?.getOrNull(position).orEmpty()
+        val st = search()
+        val cur = st?.hits?.getOrNull(st.index)?.takeIf { it.page == position }
+        holder.image.currentHit = cur?.rects.orEmpty()
+        holder.image.hits = st?.hits.orEmpty().filter { it.page == position && it !== cur }.flatMap { it.rects }
 
         holder.job?.cancel()
         val cached = doc.cached(position)
@@ -115,3 +134,6 @@ class PageGap(private val gap: Int) : RecyclerView.ItemDecoration() {
         if (parent.getChildAdapterPosition(view) > 0) outRect.top = gap
     }
 }
+
+/** Состояние поиска: все совпадения и номер текущего. */
+class SearchState(val hits: List<SearchHit>, var index: Int)

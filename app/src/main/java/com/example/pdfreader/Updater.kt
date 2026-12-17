@@ -64,4 +64,23 @@ object Updater {
             conn.disconnect()
         }
     }
+
+    /**
+     * Текст релиза для окна обновления: берётся часть на языке интерфейса
+     * (русская — до строки «---», английская — после), пункты списка выводятся через «- »,
+     * разметка markdown убирается.
+     */
+    fun formatNotes(raw: String): String {
+        val sections = raw.replace("\r", "").split(Regex("(?m)^\\s*(---+|—+|___+)\\s*$"))
+        val part = (if (!Lang.ru && sections.size > 1) sections[1] else sections[0]).trim()
+        val out = ArrayList<String>()
+        for (line0 in part.lines()) {
+            var line = line0.trim().replace("**", "").replace("__", "")
+            if (line.isEmpty()) { if (out.isNotEmpty() && out.last().isNotEmpty()) out += ""; continue }
+            line = line.trimStart('#').trim()
+            val item = Regex("^([-*•–]|\\d+[.)])\\s+(.*)").find(line)
+            out += if (item != null) "- " + item.groupValues[2] else line
+        }
+        return out.joinToString("\n").trim().take(1500)
+    }
 }

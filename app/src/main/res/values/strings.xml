@@ -18,4 +18,10 @@
     <string name="cancel">Cancel</string>
     <string name="crop_aspect">📐 Fit label size</string>
     <string name="crop_whole">Whole page</string>
+    <string name="action_search">Search</string>
+    <string name="action_outline">Contents</string>
+    <string name="search_hint">Find in document</string>
+    <string name="crop_add">Add</string>
+    <string name="crop_all">All pages</string>
+    <string name="crop_remove">Remove</string>
 </resources>

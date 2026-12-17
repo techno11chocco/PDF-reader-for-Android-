@@ -13,6 +13,62 @@
         android:layout_height="?attr/actionBarSize"
         app:titleTextAppearance="?attr/textAppearanceTitleMedium" />
 
+    <!-- Строка поиска (вместо верхней панели) -->
+    <LinearLayout
+        android:id="@+id/search_bar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/search_close"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:contentDescription="close"
+            android:src="@drawable/ic_x" />
+
+        <EditText
+            android:id="@+id/search_input"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@null"
+            android:hint="@string/search_hint"
+            android:imeOptions="actionSearch"
+            android:importantForAutofill="no"
+            android:inputType="text"
+            android:singleLine="true"
+            android:textAppearance="?attr/textAppearanceBodyLarge" />
+
+        <TextView
+            android:id="@+id/search_count"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="6dp"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="@color/muted" />
+
+        <ImageButton
+            android:id="@+id/search_prev"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="40dp"
+            android:layout_height="44dp"
+            android:contentDescription="previous"
+            android:src="@drawable/ic_chevron_up" />
+
+        <ImageButton
+            android:id="@+id/search_next"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="40dp"
+            android:layout_height="44dp"
+            android:contentDescription="next"
+            android:src="@drawable/ic_chevron_down" />
+    </LinearLayout>
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -187,6 +243,21 @@
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
+                <TextView
+                    android:id="@+id/crop_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="4dp"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:textColor="@color/muted" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/crop_add"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/crop_add" />
+
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/crop_done"
                     style="?attr/borderlessButtonStyle"
@@ -203,12 +274,16 @@
                 android:layout_weight="1"
                 android:background="@color/reader_bg" />
 
-            <LinearLayout
+            <HorizontalScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="horizontal"
-                android:padding="8dp">
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:padding="8dp">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/crop_aspect"
@@ -217,6 +292,22 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
                     android:text="@string/crop_aspect" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/crop_all"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/crop_all" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/crop_remove"
+                    style="?attr/materialButtonOutlinedStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="8dp"
+                    android:text="@string/crop_remove" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/crop_whole"
@@ -232,7 +323,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/cancel" />
-            </LinearLayout>
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
 
         <!-- Печать этикетки -->
