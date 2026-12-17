@@ -25,5 +25,5 @@
     <string name="crop_all">All pages</string>
     <string name="crop_remove">Remove</string>
     <string name="action_thumbs">Pages</string>
-    <string name="action_dynamic">System colors</string>
+    <string name="action_theme">Theme</string>
 </resources>

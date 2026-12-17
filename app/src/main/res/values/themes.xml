@@ -84,4 +84,27 @@
         <item name="fontFamily">@font/onest</item>
         <item name="android:fontFamily">@font/onest</item>
     </style>
+
+    <!-- Палитры акцента (пункт меню «Тема») -->
+    <style name="ThemeOverlay.PdfReader.Blue" parent="">
+        <item name="colorPrimary">@color/pal_blue</item>
+    </style>
+    <style name="ThemeOverlay.PdfReader.Green" parent="">
+        <item name="colorPrimary">@color/pal_green</item>
+    </style>
+    <style name="ThemeOverlay.PdfReader.Teal" parent="">
+        <item name="colorPrimary">@color/pal_teal</item>
+    </style>
+    <style name="ThemeOverlay.PdfReader.Orange" parent="">
+        <item name="colorPrimary">@color/pal_orange</item>
+    </style>
+    <style name="ThemeOverlay.PdfReader.Red" parent="">
+        <item name="colorPrimary">@color/pal_red</item>
+    </style>
+    <style name="ThemeOverlay.PdfReader.Purple" parent="">
+        <item name="colorPrimary">@color/pal_purple</item>
+    </style>
+    <style name="ThemeOverlay.PdfReader.Pink" parent="">
+        <item name="colorPrimary">@color/pal_pink</item>
+    </style>
 </resources>

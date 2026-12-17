@@ -34,6 +34,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -138,10 +139,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     // ------------------------------------------------------------------ жизненный цикл
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Цвета системы (Material You, Android 12+): палитра берётся из обоев / темы телефона
-        if (prefs.getBoolean(KEY_DYNAMIC, true)) {
-            com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
-        }
+        applyThemePrefs()
         super.onCreate(savedInstanceState)
         Lang.update(this)
         PDFBoxResourceLoader.init(applicationContext)
@@ -293,6 +291,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         document = null
         closePdDoc()
         pdfExecutor.shutdown()
+        downloadReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) { } }
+        downloadReceiver = null
     }
 
     // ------------------------------------------------------------------ просмотр
@@ -413,10 +413,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         menu.findItem(R.id.action_forms)?.isVisible = hasDoc
         menu.findItem(R.id.action_search)?.isVisible = hasDoc
         menu.findItem(R.id.action_thumbs)?.isVisible = hasDoc
-        menu.findItem(R.id.action_dynamic)?.apply {
-            isVisible = com.google.android.material.color.DynamicColors.isDynamicColorAvailable()
-            isChecked = prefs.getBoolean(KEY_DYNAMIC, true)
-        }
+
         menu.findItem(R.id.action_outline)?.isVisible = hasDoc
         menu.findItem(R.id.action_goto)?.isVisible = hasDoc
         menu.findItem(R.id.action_save)?.isVisible = session?.hasChanges == true
@@ -432,11 +429,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         R.id.action_language -> { chooseLanguage(); true }
         R.id.action_search -> { openSearch(); true }
         R.id.action_thumbs -> { toggleThumbs(); true }
-        R.id.action_dynamic -> {
-            prefs.edit().putBoolean(KEY_DYNAMIC, !prefs.getBoolean(KEY_DYNAMIC, true)).apply()
-            confirmDiscard { recreate() }
-            true
-        }
+        R.id.action_theme -> { chooseTheme(); true }
         R.id.action_outline -> { showOutline(); true }
         else -> super.onOptionsItemSelected(item)
     }
@@ -614,6 +607,113 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
     }
 
+    // ------------------------------------------------------------------ тема
+
+    private val dynamicAvailable get() = com.google.android.material.color.DynamicColors.isDynamicColorAvailable()
+
+    /** Светлая/тёмная тема и палитра — до создания экрана. */
+    private fun applyThemePrefs() {
+        val night = prefs.getInt(KEY_NIGHT, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        if (AppCompatDelegate.getDefaultNightMode() != night) AppCompatDelegate.setDefaultNightMode(night)
+        val palette = prefs.getString(KEY_PALETTE, if (dynamicAvailable) "system" else "blue") ?: "blue"
+        if (palette == "system" && dynamicAvailable) {
+            com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
+        } else {
+            val style = when (palette) {
+                "green" -> R.style.ThemeOverlay_PdfReader_Green
+                "teal" -> R.style.ThemeOverlay_PdfReader_Teal
+                "orange" -> R.style.ThemeOverlay_PdfReader_Orange
+                "red" -> R.style.ThemeOverlay_PdfReader_Red
+                "purple" -> R.style.ThemeOverlay_PdfReader_Purple
+                "pink" -> R.style.ThemeOverlay_PdfReader_Pink
+                else -> R.style.ThemeOverlay_PdfReader_Blue
+            }
+            theme.applyStyle(style, true)
+        }
+    }
+
+    private fun chooseTheme() {
+        var night = prefs.getInt(KEY_NIGHT, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        var palette = prefs.getString(KEY_PALETTE, if (dynamicAvailable) "system" else "blue") ?: "blue"
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(label(tr("Оформление", "Appearance")))
+        val modes = listOf(
+            AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to tr("Как в системе", "System default"),
+            AppCompatDelegate.MODE_NIGHT_NO to tr("Светлая", "Light"),
+            AppCompatDelegate.MODE_NIGHT_YES to tr("Тёмная", "Dark")
+        )
+        val group = android.widget.RadioGroup(this)
+        modes.forEachIndexed { i, (mode, name) ->
+            group.addView(android.widget.RadioButton(this).apply {
+                id = 1000 + i
+                text = name
+                isChecked = mode == night
+            })
+        }
+        group.setOnCheckedChangeListener { _, id -> night = modes[id - 1000].first }
+        box.addView(group)
+
+        box.addView(label(tr("Цвет", "Color")))
+        val options = (if (dynamicAvailable) listOf("system") else emptyList()) + PALETTES
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, (8 * dp).toInt(), 0, (4 * dp).toInt())
+        }
+        val dots = ArrayList<View>()
+        fun swatch(key: String): Int = when (key) {
+            "system" -> {
+                // цвет, который даст палитра системы
+                val ctx = com.google.android.material.color.DynamicColors.wrapContextIfAvailable(this)
+                ctx.themeColor(com.google.android.material.R.attr.colorPrimary)
+            }
+            else -> getColor(resources.getIdentifier("pal_$key", "color", packageName))
+        }
+        fun paint() {
+            options.forEachIndexed { i, key ->
+                dots[i].background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(swatch(key))
+                    if (key == palette) setStroke((3 * dp).toInt(), getColor(R.color.ink))
+                }
+            }
+        }
+        val size = (32 * dp).toInt()
+        for (key in options) {
+            val dot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(size, size).apply { marginEnd = (10 * dp).toInt() }
+                contentDescription = key
+                setOnClickListener { palette = key; paint() }
+            }
+            dots += dot
+            row.addView(dot)
+        }
+        paint()
+        box.addView(android.widget.HorizontalScrollView(this).apply { addView(row); isHorizontalScrollBarEnabled = false })
+        if (dynamicAvailable) box.addView(TextView(this).apply {
+            text = tr("Первый кружок — цвет из темы телефона", "The first dot is your phone theme color")
+            textSize = 12f
+            setTextColor(getColor(R.color.muted))
+            setPadding(0, (4 * dp).toInt(), 0, 0)
+        })
+
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.action_theme))
+            .setView(padded(box))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val changed = night != prefs.getInt(KEY_NIGHT, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) ||
+                    palette != prefs.getString(KEY_PALETTE, if (dynamicAvailable) "system" else "blue")
+                if (!changed) return@setPositiveButton
+                confirmDiscard {
+                    prefs.edit().putInt(KEY_NIGHT, night).putString(KEY_PALETTE, palette).apply()
+                    AppCompatDelegate.setDefaultNightMode(night)
+                    recreate()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     // ------------------------------------------------------------------ язык
 
     private fun chooseLanguage() {
@@ -653,7 +753,9 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                     .setTitle(tr("Доступно обновление", "Update available"))
                     .setMessage(buildString {
                         append(tr("${release.name}\nУ вас: 0.2.${Updater.currentBuild}", "${release.name}\nInstalled: 0.2.${Updater.currentBuild}"))
-                        val notes = Updater.formatNotes(release.notes)
+                        val n = release.changes.size
+                        if (n > 1) append(tr("\nПропущено версий: $n — ниже все изменения", "\nMissed versions: $n — all changes below"))
+                        val notes = Updater.changelogText(release)
                         if (notes.isNotBlank()) append("\n\n").append(notes)
                     })
                     .setPositiveButton(tr("Обновить", "Update")) { _, _ -> downloadUpdate(release) }
@@ -664,10 +766,72 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
     }
 
-    /** Обновление скачивается браузером и ставится как обычный APK — без установки из самого приложения. */
+    private var updateDownloadId = -1L
+    private var downloadReceiver: android.content.BroadcastReceiver? = null
+
+    /**
+     * Обновление качает системный менеджер загрузок — сразу, без браузера.
+     * Ставит APK сам Android по нажатию на уведомление «Загрузка завершена»:
+     * приложение не устанавливает обновления само, поэтому Play Защита к нему не придирается.
+     */
     private fun downloadUpdate(release: Updater.Release) {
-        MediaViewer.openExternal(this, release.apkUrl)
-        toast(tr("Когда APK скачается, откройте его — новая версия встанет поверх", "When the APK finishes downloading, open it to install the new version"))
+        val dm = getSystemService(android.app.DownloadManager::class.java)
+        if (dm == null) { MediaViewer.openExternal(this, release.apkUrl); return }
+        val fileName = "PdfReader-0.2.${release.build}.apk"
+        val request = android.app.DownloadManager.Request(Uri.parse(release.apkUrl))
+            .setTitle("PDF Reader 0.2.${release.build}")
+            .setDescription(tr("Нажмите, когда загрузится, чтобы установить", "Tap when finished to install"))
+            .setMimeType("application/vnd.android.package-archive")
+            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+        if (Build.VERSION.SDK_INT >= 29) {
+            request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+        } else {
+            request.setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+        }
+        updateDownloadId = try { dm.enqueue(request) } catch (e: Exception) {
+            MediaViewer.openExternal(this, release.apkUrl); return
+        }
+        watchDownload()
+        toast(tr("Обновление скачивается — прогресс в уведомлениях", "Downloading the update — see notifications"))
+    }
+
+    private fun watchDownload() {
+        if (downloadReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) {
+                val id = intent.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1)
+                if (id != updateDownloadId) return
+                onUpdateDownloaded(id)
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            this, receiver,
+            android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
+        )
+        downloadReceiver = receiver
+    }
+
+    private fun onUpdateDownloaded(id: Long) {
+        val dm = getSystemService(android.app.DownloadManager::class.java) ?: return
+        var ok = false
+        dm.query(android.app.DownloadManager.Query().setFilterById(id))?.use { c ->
+            if (c.moveToFirst()) {
+                val st = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
+                ok = st == android.app.DownloadManager.STATUS_SUCCESSFUL
+            }
+        }
+        if (isFinishing || isDestroyed) return
+        if (!ok) { toast(tr("Не удалось скачать обновление", "Could not download the update")); return }
+        AlertDialog.Builder(this)
+            .setTitle(tr("Обновление скачано", "Update downloaded"))
+            .setMessage(tr("Нажмите на уведомление «PDF Reader» о завершённой загрузке — Android предложит установить новую версию поверх.\n\nЕсли уведомление уже смахнули, откройте «Загрузки» и нажмите на файл PdfReader.",
+                "Tap the finished “PDF Reader” download notification — Android will offer to install the new version.\n\nIf you dismissed it, open Downloads and tap the PdfReader file."))
+            .setPositiveButton(tr("Открыть загрузки", "Open downloads")) { _, _ ->
+                try { startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { }
+            }
+            .setNegativeButton(android.R.string.ok, null)
+            .show()
     }
 
     // ------------------------------------------------------------------ ссылки (GIF, сайты, переходы)
@@ -1819,7 +1983,9 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     companion object {
         private const val KEY_LAST = "last"
-        private const val KEY_DYNAMIC = "dynamic_colors"
+        private const val KEY_PALETTE = "palette"
+        private const val KEY_NIGHT = "night_mode"
+        private val PALETTES = listOf("blue", "green", "teal", "orange", "red", "purple", "pink")
         @Suppress("unused") private val CENTER = Gravity.CENTER
     }
 }

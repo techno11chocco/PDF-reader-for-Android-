@@ -8,4 +8,11 @@
     <color name="pill_bg">#E6444444</color>
     <color name="surface">#1A1A1A</color>
     <color name="surface_container">#121212</color>
+    <color name="pal_blue">#85B7EB</color>
+    <color name="pal_green">#8BCB8F</color>
+    <color name="pal_teal">#6FD1C2</color>
+    <color name="pal_orange">#F5B27A</color>
+    <color name="pal_red">#F19A9A</color>
+    <color name="pal_purple">#B9A3EC</color>
+    <color name="pal_pink">#F293B9</color>
 </resources>

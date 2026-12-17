@@ -9,4 +9,11 @@
     <color name="icon_bg">#D32F2F</color>
     <color name="surface">#FFFFFF</color>
     <color name="surface_container">#ECECEC</color>
+    <color name="pal_blue">#185FA5</color>
+    <color name="pal_green">#2E7D32</color>
+    <color name="pal_teal">#00796B</color>
+    <color name="pal_orange">#D2691E</color>
+    <color name="pal_red">#C62828</color>
+    <color name="pal_purple">#6A3FB5</color>
+    <color name="pal_pink">#C2185B</color>
 </resources>

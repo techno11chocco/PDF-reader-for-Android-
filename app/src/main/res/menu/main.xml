@@ -9,6 +9,6 @@
     <item android:id="@+id/action_goto" android:title="@string/action_goto" app:showAsAction="never" />
     <item android:id="@+id/action_forms" android:title="@string/action_forms" app:showAsAction="never" />
     <item android:id="@+id/action_update" android:title="@string/action_update" app:showAsAction="never" />
-    <item android:id="@+id/action_dynamic" android:checkable="true" android:title="@string/action_dynamic" app:showAsAction="never" />
+    <item android:id="@+id/action_theme" android:title="@string/action_theme" app:showAsAction="never" />
     <item android:id="@+id/action_language" android:title="@string/action_language" app:showAsAction="never" />
 </menu>
