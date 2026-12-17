@@ -7,7 +7,7 @@
 - Штрихкоды: предпросмотр каждой этикетки так, как её напечатает принтер — чёрно-белые точки
 - Штрихкоды: этикетки в предпросмотре листаются стрелками
 - Окно обновления показывает изменения всех пропущенных версий, а не только последней
-- Обновление скачивается сразу внутри приложения, без браузера, — установка по нажатию на уведомление
+- Обновление в одну кнопку: скачивается прямо в приложении с полоской прогресса и сразу открывает установку
 
 ---
 
@@ -20,4 +20,4 @@ What's new
 - Barcodes: preview of each label exactly as the printer will print it — black and white dots
 - Barcodes: flip through labels in the preview
 - The update window shows changes from all missed versions, not just the latest
-- Updates download right inside the app, no browser — tap the notification to install
+- One-tap updates: downloaded right in the app with a progress bar, then the installer opens

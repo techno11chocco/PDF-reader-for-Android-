@@ -110,6 +110,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     private var cropDraft = java.util.TreeMap<Int, RectF>()
     private var lastCropRect: RectF? = null
     private lateinit var cropCount: TextView
+    private var pendingApk: File? = null
     private var textColor = Color.BLACK
     private var lastTextSize = 12f
     private val prefs by lazy { getSharedPreferences("reader", MODE_PRIVATE) }
@@ -263,6 +264,16 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         if (savedInstanceState == null && Updater.shouldAutoCheck(this)) checkForUpdates(manual = false)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // вернулись из настроек «Установка неизвестных приложений» — продолжаем установку
+        val apk = pendingApk
+        if (apk != null && Updater.canInstall(this)) {
+            pendingApk = null
+            Updater.install(this, apk)
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -291,8 +302,6 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         document = null
         closePdDoc()
         pdfExecutor.shutdown()
-        downloadReceiver?.let { try { unregisterReceiver(it) } catch (_: Exception) { } }
-        downloadReceiver = null
     }
 
     // ------------------------------------------------------------------ просмотр
@@ -766,72 +775,46 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
     }
 
-    private var updateDownloadId = -1L
-    private var downloadReceiver: android.content.BroadcastReceiver? = null
-
-    /**
-     * Обновление качает системный менеджер загрузок — сразу, без браузера.
-     * Ставит APK сам Android по нажатию на уведомление «Загрузка завершена»:
-     * приложение не устанавливает обновления само, поэтому Play Защита к нему не придирается.
-     */
+    /** Обновление качается прямо в приложении с полоской прогресса и сразу открывает установку. */
     private fun downloadUpdate(release: Updater.Release) {
-        val dm = getSystemService(android.app.DownloadManager::class.java)
-        if (dm == null) { MediaViewer.openExternal(this, release.apkUrl); return }
-        val fileName = "PdfReader-0.2.${release.build}.apk"
-        val request = android.app.DownloadManager.Request(Uri.parse(release.apkUrl))
-            .setTitle("PDF Reader 0.2.${release.build}")
-            .setDescription(tr("Нажмите, когда загрузится, чтобы установить", "Tap when finished to install"))
-            .setMimeType("application/vnd.android.package-archive")
-            .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-        if (Build.VERSION.SDK_INT >= 29) {
-            request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
-        } else {
-            request.setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, fileName)
+        val progress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = true
         }
-        updateDownloadId = try { dm.enqueue(request) } catch (e: Exception) {
-            MediaViewer.openExternal(this, release.apkUrl); return
-        }
-        watchDownload()
-        toast(tr("Обновление скачивается — прогресс в уведомлениях", "Downloading the update — see notifications"))
-    }
-
-    private fun watchDownload() {
-        if (downloadReceiver != null) return
-        val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(context: android.content.Context, intent: Intent) {
-                val id = intent.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1)
-                if (id != updateDownloadId) return
-                onUpdateDownloaded(id)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(tr("Загрузка обновления…", "Downloading update…"))
+            .setView(padded(progress))
+            .create()
+        dialog.setCancelable(false)
+        dialog.show()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(Updater.download(applicationContext, release) { pct ->
+                        runOnUiThread {
+                            if (pct >= 0) { progress.isIndeterminate = false; progress.progress = pct }
+                        }
+                    })
+                } catch (e: Exception) { Result.failure(e) }
+            }
+            dialog.dismiss()
+            val apk = result.getOrElse {
+                toast(tr("Не удалось скачать: ${it.message ?: it.javaClass.simpleName}", "Download failed: ${it.message ?: it.javaClass.simpleName}"))
+                return@launch
+            }
+            if (Updater.canInstall(this@MainActivity)) {
+                Updater.install(this@MainActivity, apk)
+            } else {
+                pendingApk = apk
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(tr("Нужно разрешение", "Permission needed"))
+                    .setMessage(tr("Android попросит разрешить этому приложению устанавливать обновления. ", "Android will ask you to allow this app to install updates. ") +
+                        tr("Включите переключатель и вернитесь назад — установка начнётся сама.", "Turn the switch on and go back — the installation will start by itself."))
+                    .setPositiveButton(tr("Открыть настройки", "Open settings")) { _, _ -> Updater.openInstallPermissionSettings(this@MainActivity) }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> pendingApk = null }
+                    .show()
             }
         }
-        androidx.core.content.ContextCompat.registerReceiver(
-            this, receiver,
-            android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE),
-            androidx.core.content.ContextCompat.RECEIVER_EXPORTED
-        )
-        downloadReceiver = receiver
-    }
-
-    private fun onUpdateDownloaded(id: Long) {
-        val dm = getSystemService(android.app.DownloadManager::class.java) ?: return
-        var ok = false
-        dm.query(android.app.DownloadManager.Query().setFilterById(id))?.use { c ->
-            if (c.moveToFirst()) {
-                val st = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS))
-                ok = st == android.app.DownloadManager.STATUS_SUCCESSFUL
-            }
-        }
-        if (isFinishing || isDestroyed) return
-        if (!ok) { toast(tr("Не удалось скачать обновление", "Could not download the update")); return }
-        AlertDialog.Builder(this)
-            .setTitle(tr("Обновление скачано", "Update downloaded"))
-            .setMessage(tr("Нажмите на уведомление «PDF Reader» о завершённой загрузке — Android предложит установить новую версию поверх.\n\nЕсли уведомление уже смахнули, откройте «Загрузки» и нажмите на файл PdfReader.",
-                "Tap the finished “PDF Reader” download notification — Android will offer to install the new version.\n\nIf you dismissed it, open Downloads and tap the PdfReader file."))
-            .setPositiveButton(tr("Открыть загрузки", "Open downloads")) { _, _ ->
-                try { startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } catch (_: Exception) { }
-            }
-            .setNegativeButton(android.R.string.ok, null)
-            .show()
     }
 
     // ------------------------------------------------------------------ ссылки (GIF, сайты, переходы)
