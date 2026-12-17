@@ -24,4 +24,6 @@
     <string name="crop_add">Add</string>
     <string name="crop_all">All pages</string>
     <string name="crop_remove">Remove</string>
+    <string name="action_thumbs">Pages</string>
+    <string name="action_dynamic">System colors</string>
 </resources>

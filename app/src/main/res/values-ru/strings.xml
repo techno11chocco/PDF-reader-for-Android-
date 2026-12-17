@@ -23,4 +23,6 @@
     <string name="crop_add">Добавить</string>
     <string name="crop_all">На все страницы</string>
     <string name="crop_remove">Убрать</string>
+    <string name="action_thumbs">Страницы</string>
+    <string name="action_dynamic">Цвета системы</string>
 </resources>

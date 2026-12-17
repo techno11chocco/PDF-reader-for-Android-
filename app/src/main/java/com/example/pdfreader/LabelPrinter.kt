@@ -69,11 +69,13 @@ object Tspl {
         return out.toByteArray()
     }
 
-    /** 1 бит на точку, старший бит слева. В TSPL 0 = печать (чёрный), 1 = белый. */
-    private fun toMono(bmp: Bitmap, dither: Boolean, invert: Boolean): ByteArray {
+    /**
+     * Какие точки термоголовка прожжёт (true = чёрная).
+     * Порог 150 из 255; со сглаживанием — Флойд–Стейнберг для фото и полутонов.
+     */
+    fun monoMask(bmp: Bitmap, dither: Boolean): BooleanArray {
         val w = bmp.width
         val h = bmp.height
-        val wb = (w + 7) / 8
         val px = IntArray(w * h)
         bmp.getPixels(px, 0, w, 0, 0, w, h)
         val lum = FloatArray(w * h) { i ->
@@ -82,7 +84,7 @@ object Tspl {
             val l = 0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c)
             l * a + 255f * (1 - a)
         }
-        val out = ByteArray(wb * h) { 0xFF.toByte() }
+        val mask = BooleanArray(w * h)
         val threshold = 150f
         for (y in 0 until h) {
             for (x in 0 until w) {
@@ -90,7 +92,6 @@ object Tspl {
                 val old = lum[i]
                 val black = old < threshold
                 if (dither) {
-                    // Флойд–Стейнберг: для фото и полутонов
                     val err = old - if (black) 0f else 255f
                     if (x + 1 < w) lum[i + 1] += err * 7 / 16
                     if (y + 1 < h) {
@@ -99,13 +100,35 @@ object Tspl {
                         if (x + 1 < w) lum[i + w + 1] += err * 1 / 16
                     }
                 }
-                if (black != invert) {
-                    val bi = y * wb + x / 8
-                    out[bi] = (out[bi].toInt() and (0x80 ushr (x % 8)).inv()).toByte()
-                }
+                mask[i] = black
+            }
+        }
+        return mask
+    }
+
+    /** 1 бит на точку, старший бит слева. В TSPL 0 = печать (чёрный), 1 = белый. */
+    private fun toMono(bmp: Bitmap, dither: Boolean, invert: Boolean): ByteArray {
+        val w = bmp.width
+        val h = bmp.height
+        val wb = (w + 7) / 8
+        val mask = monoMask(bmp, dither)
+        val out = ByteArray(wb * h) { 0xFF.toByte() }
+        for (y in 0 until h) for (x in 0 until w) {
+            if (mask[y * w + x] != invert) {
+                val bi = y * wb + x / 8
+                out[bi] = (out[bi].toInt() and (0x80 ushr (x % 8)).inv()).toByte()
             }
         }
         return out
+    }
+
+    /** Картинка «как напечатает принтер»: только чёрные и белые точки. */
+    fun previewBitmap(bmp: Bitmap, dither: Boolean): Bitmap {
+        val w = bmp.width
+        val h = bmp.height
+        val mask = monoMask(bmp, dither)
+        val px = IntArray(w * h) { if (mask[it]) 0xFF1A1A1A.toInt() else Color.WHITE }
+        return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
     }
 }
 

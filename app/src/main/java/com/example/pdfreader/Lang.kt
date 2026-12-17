@@ -27,3 +27,14 @@ object Lang {
 
 /** Строка на языке интерфейса. */
 fun tr(ru: String, en: String): String = if (Lang.ru) ru else en
+
+/** Цвет из текущей темы (с учётом цветов системы Material You). */
+fun android.content.Context.themeColor(attr: Int): Int {
+    val tv = android.util.TypedValue()
+    theme.resolveAttribute(attr, tv, true)
+    return if (tv.resourceId != 0) getColor(tv.resourceId) else tv.data
+}
+
+/** Акцентный цвет приложения: из палитры системы (Android 12+) или синий по умолчанию. */
+val android.content.Context.accentColor: Int
+    get() = themeColor(com.google.android.material.R.attr.colorPrimary)

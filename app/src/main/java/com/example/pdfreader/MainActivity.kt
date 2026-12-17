@@ -75,6 +75,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     private lateinit var searchInput: EditText
     private lateinit var searchCount: TextView
     private var searchActive = false
+    private lateinit var thumbRoot: View
+    private lateinit var thumbList: RecyclerView
+    private var thumbAdapter: ThumbAdapter? = null
+    private var thumbsOpen = false
+    private var previewIndex = 0
     private var search: SearchState? = null
     private var pageTexts: List<PageText>? = null
     private var outline: List<OutlineEntry>? = null
@@ -133,6 +138,10 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     // ------------------------------------------------------------------ жизненный цикл
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Цвета системы (Material You, Android 12+): палитра берётся из обоев / темы телефона
+        if (prefs.getBoolean(KEY_DYNAMIC, true)) {
+            com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
+        }
         super.onCreate(savedInstanceState)
         Lang.update(this)
         PDFBoxResourceLoader.init(applicationContext)
@@ -143,6 +152,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         tintSystemBars()
         bottomNav = findViewById(R.id.bottom_nav)
         searchBar = findViewById(R.id.search_bar)
+        thumbRoot = findViewById(R.id.thumb_root)
+        thumbList = findViewById(R.id.thumb_list)
+        thumbList.layoutManager = LinearLayoutManager(this)
+        findViewById<View>(R.id.label_prev).setOnClickListener { previewIndex--; updateLabelPreview() }
+        findViewById<View>(R.id.label_next).setOnClickListener { previewIndex++; updateLabelPreview() }
         searchInput = findViewById(R.id.search_input)
         searchCount = findViewById(R.id.search_count)
         findViewById<View>(R.id.search_close).setOnClickListener { closeSearch() }
@@ -154,7 +168,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         labelRows = findViewById(R.id.label_rows)
         labelPreview = findViewById(R.id.label_preview)
         findViewById<View>(R.id.label_back).setOnClickListener { closeLabelScreen() }
-        findViewById<TextView>(R.id.label_title).text = tr("Этикетка", "Label")
+        findViewById<TextView>(R.id.label_title).text = tr("Печать штрихкодов", "Barcode printing")
         findViewById<TextView>(R.id.label_print).apply {
             text = tr("Печать", "Print")
             setOnClickListener { startLabelPrint() }
@@ -175,6 +189,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 updatePageLabel()
+                syncThumbs()
             }
         })
         pageLabel.setOnClickListener { showGoToPage() }
@@ -234,6 +249,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                     labelRoot.visibility == View.VISIBLE -> closeLabelScreen()
                     editorRoot.visibility == View.VISIBLE -> exitEditor()
                     searchActive -> closeSearch()
+                    thumbsOpen -> toggleThumbs()
                     session?.hasChanges == true -> confirmDiscard { finish() }
                     else -> finish()
                 }
@@ -303,6 +319,8 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             session = EditSession(doc.pageSizes)
             links = null
             pageTexts = null
+            thumbAdapter = ThumbAdapter(doc, lifecycleScope, (88 * resources.displayMetrics.density).toInt()) { goToPageFromThumb(it) }
+            thumbList.adapter = thumbAdapter
             outline = null
             search = null
             searchJob?.cancel()
@@ -394,6 +412,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val hasDoc = document != null
         menu.findItem(R.id.action_forms)?.isVisible = hasDoc
         menu.findItem(R.id.action_search)?.isVisible = hasDoc
+        menu.findItem(R.id.action_thumbs)?.isVisible = hasDoc
+        menu.findItem(R.id.action_dynamic)?.apply {
+            isVisible = com.google.android.material.color.DynamicColors.isDynamicColorAvailable()
+            isChecked = prefs.getBoolean(KEY_DYNAMIC, true)
+        }
         menu.findItem(R.id.action_outline)?.isVisible = hasDoc
         menu.findItem(R.id.action_goto)?.isVisible = hasDoc
         menu.findItem(R.id.action_save)?.isVisible = session?.hasChanges == true
@@ -408,8 +431,46 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         R.id.action_update -> { checkForUpdates(manual = true); true }
         R.id.action_language -> { chooseLanguage(); true }
         R.id.action_search -> { openSearch(); true }
+        R.id.action_thumbs -> { toggleThumbs(); true }
+        R.id.action_dynamic -> {
+            prefs.edit().putBoolean(KEY_DYNAMIC, !prefs.getBoolean(KEY_DYNAMIC, true)).apply()
+            confirmDiscard { recreate() }
+            true
+        }
         R.id.action_outline -> { showOutline(); true }
         else -> super.onOptionsItemSelected(item)
+    }
+
+    // ------------------------------------------------------------------ миниатюры страниц
+
+    private fun toggleThumbs() {
+        if (document == null) return
+        thumbsOpen = !thumbsOpen
+        showScreen(Screen.VIEWER)
+        if (thumbsOpen) {
+            val page = currentPage()
+            thumbAdapter?.current = page
+            (thumbList.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(page, (thumbList.height / 3).coerceAtLeast(0))
+        }
+    }
+
+    private fun syncThumbs() {
+        if (!thumbsOpen) return
+        val a = thumbAdapter ?: return
+        val page = currentPage()
+        if (a.current == page) return
+        a.current = page
+        val lm = thumbList.layoutManager as? LinearLayoutManager ?: return
+        if (page < lm.findFirstVisibleItemPosition() || page > lm.findLastVisibleItemPosition()) {
+            lm.scrollToPositionWithOffset(page, (thumbList.height / 3).coerceAtLeast(0))
+        }
+    }
+
+    private fun goToPageFromThumb(page: Int) {
+        recycler.resetZoom()
+        layoutManager.scrollToPositionWithOffset(page, 0)
+        updatePageLabel(page)
+        thumbAdapter?.current = page
     }
 
     // ------------------------------------------------------------------ поиск
@@ -679,6 +740,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val viewer = screen == Screen.VIEWER
         toolbar.visibility = if (viewer && !searchActive) View.VISIBLE else View.GONE
         searchBar.visibility = if (viewer && searchActive) View.VISIBLE else View.GONE
+        thumbRoot.visibility = if (viewer && thumbsOpen && document != null) View.VISIBLE else View.GONE
         bottomNav.visibility = if (viewer) View.VISIBLE else View.GONE
         recycler.visibility = if (viewer) View.VISIBLE else View.GONE
         emptyView.visibility = if (viewer && document == null) View.VISIBLE else View.GONE
@@ -724,7 +786,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
 
     private fun setItemActive(v: TextView, active: Boolean) {
-        val c = ColorStateList.valueOf(getColor(if (active) R.color.accent else R.color.muted))
+        val c = ColorStateList.valueOf(if (active) accentColor else getColor(R.color.muted))
         v.setTextColor(c)
         v.compoundDrawableTintList = c
     }
@@ -741,7 +803,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         iconItem(bottomNav, R.drawable.ic_printer, tr("Печать", "Print")) {
             if (document == null) toast(noDoc) else printDocument()
         }
-        iconItem(bottomNav, R.drawable.ic_tag, tr("Этикетка", "Label")) {
+        iconItem(bottomNav, R.drawable.ic_barcode, tr("Штрихкоды", "Barcodes")) {
             if (document == null) toast(noDoc) else printLabels()
         }
     }
@@ -783,7 +845,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
                     setColor(c)
-                    if (c == current) setStroke((3 * dp).toInt(), getColor(R.color.accent))
+                    if (c == current) setStroke((3 * dp).toInt(), accentColor)
                     else setStroke(max(1, dp.toInt()), getColor(R.color.hairline))
                 }
                 layoutParams = LinearLayout.LayoutParams(size, size).apply {
@@ -853,7 +915,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         row(R.drawable.ic_forms, tr("Заполнить форму", "Fill in form")) { showForms() }
         row(R.drawable.ic_device_floppy, tr("Сохранить копию", "Save a copy")) { startSave() }
         row(R.drawable.ic_printer, tr("Печать", "Print")) { printDocument() }
-        row(R.drawable.ic_tag, tr("Этикетка", "Label")) { printLabels() }
+        row(R.drawable.ic_barcode, tr("Штрихкоды", "Barcodes")) { printLabels() }
         sheet.setContentView(list)
         sheet.show()
     }
@@ -1220,6 +1282,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val page = if (labelFromEditor) editor.page else currentPage()
         labelPagesText = (page + 1).toString()
         labelCopies = 1
+        previewIndex = 0
         showScreen(Screen.LABEL)
         refreshLabelScreen()
     }
@@ -1274,6 +1337,10 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     @android.annotation.SuppressLint("MissingPermission")
     private fun deviceName(d: BluetoothDevice) = try { d.name } catch (_: SecurityException) { null } ?: d.address
 
+    /** Что уйдёт на печать: страница и область (null — страница целиком), по одной этикетке на пункт. */
+    private fun labelItems(): List<Pair<Int, RectF?>> =
+        labelPages().map { it to (if (labelUseCrop) labelAreas[it]?.let(::RectF) else null) }
+
     /** Страницы, которые уйдут на печать. */
     private fun labelPages(): List<Int> {
         val doc = document ?: return emptyList()
@@ -1304,7 +1371,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             text = value
             textSize = 14f
             typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_medium)
-            setTextColor(getColor(if (valueAccent) R.color.accent else R.color.ink))
+            setTextColor(if (valueAccent) accentColor else getColor(R.color.ink))
         })
         return row
     }
@@ -1537,26 +1604,37 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             .show()
     }
 
-    /** Превью первой этикетки: та же раскладка, что пойдёт на принтер, в меньшем разрешении. */
+    /** Превью этикетки так, как её напечатает термопринтер: чёрно-белые точки, та же раскладка. */
     private fun updateLabelPreview() {
         val doc = document ?: return
+        val items = labelItems()
+        val counter = findViewById<TextView>(R.id.label_counter)
+        if (items.isEmpty()) {
+            labelPreview.setImageDrawable(null)
+            counter.text = "0"
+            return
+        }
+        previewIndex = previewIndex.coerceIn(0, items.size - 1)
+        val (index, region) = items[previewIndex]
+        counter.text = tr("Стр. ${index + 1} · ${previewIndex + 1} из ${items.size}",
+            "P. ${index + 1} · ${previewIndex + 1} of ${items.size}")
+        findViewById<View>(R.id.label_prev).alpha = if (previewIndex > 0) 1f else 0.35f
+        findViewById<View>(R.id.label_next).alpha = if (previewIndex < items.size - 1) 1f else 0.35f
         val s = labelSettings()
-        val index = labelPages().firstOrNull() ?: run { labelPreview.setImageDrawable(null); return }
-        val region = if (labelUseCrop) labelAreas[index] else null
         val size = doc.pageSizes[index]
         val pw = region?.width() ?: size.first.toFloat()
         val ph = region?.height() ?: size.second.toFloat()
         val rotate = labelRotate(s, pw, ph)
-        val w = s.widthDots / 2
-        val h = s.heightDots / 2
         val edits = session
         previewJob?.cancel()
         previewJob = lifecycleScope.launch {
-            val (bmp, matrix) = doc.renderForPrint(index, max(w, 1), max(h, 1), rotate, region) ?: return@launch
+            val (bmp, matrix) = doc.renderForPrint(index, max(s.widthDots, 1), max(s.heightDots, 1), rotate, region) ?: return@launch
             val c = Canvas(bmp)
             c.concat(matrix)
             EditRenderer.draw(c, edits, index)
-            labelPreview.setImageBitmap(bmp)
+            val mono = withContext(Dispatchers.Default) { Tspl.previewBitmap(bmp, s.dither) }
+            bmp.recycle()
+            labelPreview.setImageBitmap(mono)
         }
     }
 
@@ -1574,8 +1652,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         labelPrefs.edit().putString("addr", printer.address).apply()
         val pages = labelPages()
         if (pages.isEmpty()) { toast(tr("Не понял, какие страницы печатать", "Could not understand which pages to print")); return }
-        val items = pages.map { it to (if (labelUseCrop) labelAreas[it]?.let(::RectF) else null) }
-        runLabelJob(btAdapter!!, printer, labelSettings(), items)
+        runLabelJob(btAdapter!!, printer, labelSettings(), labelItems())
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -1742,6 +1819,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     companion object {
         private const val KEY_LAST = "last"
+        private const val KEY_DYNAMIC = "dynamic_colors"
         @Suppress("unused") private val CENTER = Gravity.CENTER
     }
 }

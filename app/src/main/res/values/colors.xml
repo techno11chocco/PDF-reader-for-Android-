@@ -7,4 +7,6 @@
     <color name="hairline">#1F000000</color>
     <color name="pill_bg">#E62C2C2C</color>
     <color name="icon_bg">#D32F2F</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surface_container">#ECECEC</color>
 </resources>

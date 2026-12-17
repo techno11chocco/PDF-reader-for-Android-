@@ -79,13 +79,13 @@
             android:id="@+id/recycler"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/reader_bg" />
+            android:background="?attr/colorSurfaceContainer" />
 
         <TextView
             android:id="@+id/empty"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/reader_bg"
+            android:background="?attr/colorSurfaceContainer"
             android:drawableTop="@drawable/ic_folder_open"
             android:drawablePadding="16dp"
             android:gravity="center"
@@ -93,6 +93,30 @@
             android:text="@string/empty_hint"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="@color/muted" />
+
+        <!-- Миниатюры страниц слева -->
+        <LinearLayout
+            android:id="@+id/thumb_root"
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:layout_gravity="start"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/thumb_list"
+                android:layout_width="112dp"
+                android:layout_height="match_parent"
+                android:background="?attr/colorSurface"
+                android:clipToPadding="false"
+                android:paddingHorizontal="12dp"
+                android:scrollbars="none" />
+
+            <View
+                android:layout_width="0.5dp"
+                android:layout_height="match_parent"
+                android:background="@color/hairline" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/page_label"
@@ -173,7 +197,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/done"
-                    android:textColor="@color/accent" />
+                    android:textColor="?attr/colorPrimary" />
             </LinearLayout>
 
             <com.example.pdfreader.EditorView
@@ -181,7 +205,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:background="@color/reader_bg" />
+                android:background="?attr/colorSurfaceContainer" />
 
             <LinearLayout
                 android:id="@+id/color_row"
@@ -264,7 +288,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/done"
-                    android:textColor="@color/accent" />
+                    android:textColor="?attr/colorPrimary" />
             </LinearLayout>
 
             <com.example.pdfreader.CropView
@@ -272,7 +296,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:background="@color/reader_bg" />
+                android:background="?attr/colorSurfaceContainer" />
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
@@ -362,14 +386,51 @@
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:background="@color/reader_bg"
+                android:background="?attr/colorSurfaceContainer"
                 android:padding="20dp">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:background="@drawable/page_label_bg"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="4dp">
+
+                    <ImageButton
+                        android:id="@+id/label_prev"
+                        style="?attr/borderlessButtonStyle"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:contentDescription="‹"
+                        android:src="@drawable/ic_chevron_left"
+                        android:tint="#FFFFFF" />
+
+                    <TextView
+                        android:id="@+id/label_counter"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingHorizontal="4dp"
+                        android:textAppearance="?attr/textAppearanceLabelLarge"
+                        android:textColor="#FFFFFF" />
+
+                    <ImageButton
+                        android:id="@+id/label_next"
+                        style="?attr/borderlessButtonStyle"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:contentDescription="›"
+                        android:src="@drawable/ic_chevron_right"
+                        android:tint="#FFFFFF" />
+                </LinearLayout>
 
                 <ImageView
                     android:id="@+id/label_preview"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center"
+                    android:layout_marginBottom="44dp"
                     android:adjustViewBounds="true"
                     android:background="@drawable/label_paper"
                     android:contentDescription="preview"

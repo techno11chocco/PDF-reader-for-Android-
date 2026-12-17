@@ -46,6 +46,30 @@ class PdfDocument private constructor(
 
     fun cached(index: Int): Bitmap? = cache.get(index)
 
+    // Миниатюры страниц — свой маленький кэш, чтобы не вытеснять страницы в полном размере
+    private val thumbs = object : LruCache<Int, Bitmap>(16 * 1024) {
+        override fun sizeOf(key: Int, value: Bitmap) = value.byteCount / 1024
+    }
+
+    fun cachedThumb(index: Int): Bitmap? = thumbs.get(index)
+
+    suspend fun renderThumb(index: Int, width: Int): Bitmap? = withContext(dispatcher) {
+        if (closed) return@withContext null
+        thumbs.get(index)?.let { return@withContext it }
+        val page = renderer.openPage(index)
+        try {
+            val w = max(width, 1)
+            val h = max((w.toLong() * page.height / max(page.width, 1)).toInt(), 1)
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            bmp.eraseColor(Color.WHITE)
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            thumbs.put(index, bmp)
+            bmp
+        } finally {
+            page.close()
+        }
+    }
+
     suspend fun render(index: Int, width: Int): Bitmap? = withContext(dispatcher) {
         if (closed) return@withContext null
         cache.get(index)?.let { return@withContext it }
@@ -105,6 +129,7 @@ class PdfDocument private constructor(
         if (closed) return
         closed = true
         cache.evictAll()
+        thumbs.evictAll()
         executor.execute {
             try { renderer.close() } catch (_: Exception) {}
             try { pfd.close() } catch (_: Exception) {}

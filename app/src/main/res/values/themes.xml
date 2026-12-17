@@ -2,6 +2,8 @@
     <!-- Шрифт Onest во всём интерфейсе -->
     <style name="Theme.PdfReader" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorSurfaceContainer">@color/surface_container</item>
         <item name="colorControlNormal">@color/ink</item>
         <item name="fontFamily">@font/onest</item>
         <item name="android:fontFamily">@font/onest</item>

@@ -77,10 +77,10 @@ class EditorView @JvmOverloads constructor(
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        color = Color.rgb(33, 150, 243)
+        color = context.accentColor
     }
-    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(33, 150, 243) }
-    private val fixPaint = Paint().apply { color = Color.argb(90, 33, 150, 243) }
+    private val handlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.accentColor }
+    private val fixPaint = Paint().apply { color = (context.accentColor and 0x00FFFFFF) or (90 shl 24) }
 
     fun showPage(index: Int, widthPt: Int, heightPt: Int, pageBitmap: Bitmap?) {
         page = index

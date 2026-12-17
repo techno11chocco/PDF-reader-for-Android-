@@ -56,8 +56,8 @@ class CropView @JvmOverloads constructor(
     private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val white = Paint().apply { color = Color.WHITE }
     private val dim = Paint().apply { color = Color.argb(150, 0, 0, 0) }
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.rgb(33, 150, 243) }
-    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(33, 150, 243) }
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = context.accentColor }
+    private val handle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.accentColor }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 14 * density
