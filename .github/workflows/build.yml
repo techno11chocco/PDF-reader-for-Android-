@@ -1,0 +1,30 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -o "$(ls *.zip | head -1)" -d project
+      - name: Ключ подписи из секрета
+        env:
+          KS: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KS" ]; then echo "::error::Добавьте секрет KEYSTORE_BASE64"; exit 1; fi
+          echo "$KS" | base64 -d > project/app/release.keystore
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.7" }
+      - run: gradle assembleRelease
+        working-directory: project
+      - name: Публикация релиза
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp project/app/build/outputs/apk/release/*.apk PdfReader.apk
+          gh release create "v${{ github.run_number }}" PdfReader.apk \
+            --title "Версия 2.${{ github.run_number }}" \
+            --notes "Сборка от $(date -u +%d.%m.%Y)"
