@@ -61,23 +61,9 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     private lateinit var editor: EditorView
     private lateinit var editorPageLabel: TextView
     private lateinit var toolBar: LinearLayout
-    private lateinit var colorRow: LinearLayout
-    private lateinit var toolbar: com.google.android.material.appbar.MaterialToolbar
-    private lateinit var bottomNav: LinearLayout
-    private lateinit var labelRoot: View
-    private lateinit var labelRows: LinearLayout
-    private lateinit var labelPreview: android.widget.ImageView
-    private val toolButtons = HashMap<Tool, TextView>()
-    private lateinit var moreButton: TextView
-    private lateinit var btnDelete: View
-    private lateinit var btnUndo: View
-    private var labelFromEditor = false
-    private var labelUseCrop = false
-    private var labelPagesText = ""
-    private var labelCopies = 1
-    private var previewJob: kotlinx.coroutines.Job? = null
-    private var markerColor = Color.rgb(255, 214, 0)
-    private var penColor = Color.rgb(24, 95, 165)
+    private val toolButtons = HashMap<Tool, MaterialButton>()
+    private lateinit var btnDelete: MaterialButton
+    private lateinit var btnUndo: MaterialButton
 
     private var document: PdfDocument? = null
     private var currentUri: Uri? = null
@@ -92,6 +78,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     private lateinit var cropPageLabel: TextView
     /** Выделенная для печати этикетки область: страница + прямоугольник в пунктах. */
     private var labelCrop: Pair<Int, RectF>? = null
+    private var pendingApk: File? = null
     private var textColor = Color.BLACK
     private var lastTextSize = 12f
     private val prefs by lazy { getSharedPreferences("reader", MODE_PRIVATE) }
@@ -111,7 +98,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     }
 
     private val btPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) refreshLabelScreen() else toast(tr("Без доступа к Bluetooth печать на принтер этикеток невозможна", "Label printing needs Bluetooth access"))
+        if (granted) showLabelDialog() else toast(tr("Без доступа к Bluetooth печать на принтер этикеток невозможна", "Label printing needs Bluetooth access"))
     }
 
     private val saveAs = registerForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
@@ -126,19 +113,6 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         PDFBoxResourceLoader.init(applicationContext)
         EditRenderer.init(this)
         setContentView(R.layout.activity_main)
-        toolbar = findViewById(R.id.toolbar)
-        setSupportActionBar(toolbar)
-        bottomNav = findViewById(R.id.bottom_nav)
-        colorRow = findViewById(R.id.color_row)
-        labelRoot = findViewById(R.id.label_root)
-        labelRows = findViewById(R.id.label_rows)
-        labelPreview = findViewById(R.id.label_preview)
-        findViewById<View>(R.id.label_back).setOnClickListener { closeLabelScreen() }
-        findViewById<TextView>(R.id.label_title).text = tr("Этикетка", "Label")
-        findViewById<TextView>(R.id.label_print).apply {
-            text = tr("Печать", "Print")
-            setOnClickListener { startLabelPrint() }
-        }
 
         recycler = findViewById(R.id.recycler)
         pageLabel = findViewById(R.id.page_label)
@@ -165,19 +139,6 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         findViewById<View>(R.id.editor_prev).setOnClickListener { showEditorPage(editor.page - 1) }
         findViewById<View>(R.id.editor_next).setOnClickListener { showEditorPage(editor.page + 1) }
         findViewById<View>(R.id.editor_done).setOnClickListener { exitEditor() }
-        btnUndo = findViewById(R.id.editor_undo)
-        btnDelete = findViewById(R.id.editor_delete)
-        btnUndo.setOnClickListener {
-            session?.undo(); editor.select(null); editor.invalidate(); updateEditorButtons()
-        }
-        btnDelete.setOnClickListener {
-            val sel = editor.selected ?: return@setOnClickListener
-            session?.remove(sel)
-            editor.select(null)
-            editor.invalidate()
-            updateEditorButtons()
-        }
-        buildBottomNav()
         buildToolbar()
 
         cropRoot = findViewById(R.id.crop_root)
@@ -186,7 +147,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         cropView.onChanged = { updateCropLabel() }
         findViewById<View>(R.id.crop_prev).setOnClickListener { showCropPage(cropView.page - 1) }
         findViewById<View>(R.id.crop_next).setOnClickListener { showCropPage(cropView.page + 1) }
-        findViewById<View>(R.id.crop_cancel).setOnClickListener { closeCrop() }
+        findViewById<View>(R.id.crop_cancel).setOnClickListener { closeCrop(); showLabelDialog() }
         findViewById<View>(R.id.crop_whole).setOnClickListener { cropView.selectWholePage() }
         findViewById<View>(R.id.crop_aspect).setOnClickListener {
             val p = getSharedPreferences("label", MODE_PRIVATE)
@@ -194,15 +155,14 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
         findViewById<View>(R.id.crop_done).setOnClickListener {
             labelCrop = cropView.page to RectF(cropView.crop)
-            labelUseCrop = true
             closeCrop()
+            showLabelDialog(useCrop = true)
         }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    cropRoot.visibility == View.VISIBLE -> closeCrop()
-                    labelRoot.visibility == View.VISIBLE -> closeLabelScreen()
+                    cropRoot.visibility == View.VISIBLE -> { closeCrop(); showLabelDialog() }
                     editorRoot.visibility == View.VISIBLE -> exitEditor()
                     session?.hasChanges == true -> confirmDiscard { finish() }
                     else -> finish()
@@ -217,6 +177,16 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
 
         if (savedInstanceState == null && Updater.shouldAutoCheck(this)) checkForUpdates(manual = false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // вернулись из настроек «Установка неизвестных приложений» — продолжаем установку
+        val apk = pendingApk
+        if (apk != null && Updater.canInstall(this)) {
+            pendingApk = null
+            Updater.install(this, apk)
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -265,6 +235,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             }
 
             saveCurrentPage()
+            if (editorRoot.visibility == View.VISIBLE) hideEditor()
             document?.close()
             closePdDoc()
             document = doc
@@ -273,9 +244,9 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
             session = EditSession(doc.pageSizes)
             links = null
             labelCrop = null
-            labelUseCrop = false
+            if (cropRoot.visibility == View.VISIBLE) closeCrop()
             title = currentName
-            showScreen(Screen.VIEWER)
+            emptyView.visibility = View.GONE
             recycler.resetZoom()
 
             val startPage = (page ?: prefs.getInt(pageKey(uri), 0)).coerceIn(0, doc.pageCount - 1)
@@ -356,19 +327,25 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
         val hasDoc = document != null
+        menu.findItem(R.id.action_edit)?.isVisible = hasDoc
         menu.findItem(R.id.action_forms)?.isVisible = hasDoc
         menu.findItem(R.id.action_goto)?.isVisible = hasDoc
+        menu.findItem(R.id.action_print)?.isVisible = hasDoc
+        menu.findItem(R.id.action_label)?.isVisible = hasDoc
         menu.findItem(R.id.action_save)?.isVisible = session?.hasChanges == true
         return super.onPrepareOptionsMenu(menu)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         R.id.action_open -> { confirmDiscard { pickPdf.launch(arrayOf("application/pdf")) }; true }
+        R.id.action_edit -> { enterEditor(currentPage()); true }
         R.id.action_forms -> { showForms(); true }
         R.id.action_save -> { startSave(); true }
         R.id.action_goto -> { showGoToPage(); true }
+        R.id.action_print -> { printDocument(); true }
         R.id.action_update -> { checkForUpdates(manual = true); true }
         R.id.action_language -> { chooseLanguage(); true }
+        R.id.action_label -> { printLabels(); true }
         else -> super.onOptionsItemSelected(item)
     }
 
@@ -421,10 +398,45 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         }
     }
 
-    /** Обновление скачивается браузером и ставится как обычный APK — без установки из самого приложения. */
     private fun downloadUpdate(release: Updater.Release) {
-        MediaViewer.openExternal(this, release.apkUrl)
-        toast(tr("Когда APK скачается, откройте его — новая версия встанет поверх", "When the APK finishes downloading, open it to install the new version"))
+        val progress = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            isIndeterminate = true
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(tr("Загрузка обновления…", "Downloading update…"))
+            .setView(padded(progress))
+            .create()
+        dialog.setCancelable(false)
+        dialog.show()
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(Updater.download(applicationContext, release) { pct ->
+                        runOnUiThread {
+                            if (pct >= 0) { progress.isIndeterminate = false; progress.progress = pct }
+                        }
+                    })
+                } catch (e: Exception) { Result.failure(e) }
+            }
+            dialog.dismiss()
+            val apk = result.getOrElse {
+                toast(tr("Не удалось скачать: ${it.message ?: it.javaClass.simpleName}", "Download failed: ${it.message ?: it.javaClass.simpleName}"))
+                return@launch
+            }
+            if (Updater.canInstall(this@MainActivity)) {
+                Updater.install(this@MainActivity, apk)
+            } else {
+                pendingApk = apk
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle(tr("Нужно разрешение", "Permission needed"))
+                    .setMessage(tr("Android попросит разрешить этому приложению устанавливать обновления. ", "Android will ask you to allow this app to install updates. ") +
+                        tr("Включите переключатель и вернитесь назад — установка начнётся сама.", "Turn the switch on and go back — the installation will start by itself."))
+                    .setPositiveButton(tr("Открыть настройки", "Open settings")) { _, _ -> Updater.openInstallPermissionSettings(this@MainActivity) }
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> pendingApk = null }
+                    .show()
+            }
+        }
     }
 
     // ------------------------------------------------------------------ ссылки (GIF, сайты, переходы)
@@ -489,181 +501,56 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     // ------------------------------------------------------------------ редактор
 
-    // --- экраны
-
-    private enum class Screen { VIEWER, EDITOR, CROP, LABEL }
-
-    private fun showScreen(screen: Screen) {
-        val viewer = screen == Screen.VIEWER
-        toolbar.visibility = if (viewer) View.VISIBLE else View.GONE
-        bottomNav.visibility = if (viewer) View.VISIBLE else View.GONE
-        recycler.visibility = if (viewer) View.VISIBLE else View.GONE
-        emptyView.visibility = if (viewer && document == null) View.VISIBLE else View.GONE
-        pageLabel.visibility = if (viewer && document != null) View.VISIBLE else View.GONE
-        editorRoot.visibility = if (screen == Screen.EDITOR) View.VISIBLE else View.GONE
-        cropRoot.visibility = if (screen == Screen.CROP) View.VISIBLE else View.GONE
-        labelRoot.visibility = if (screen == Screen.LABEL) View.VISIBLE else View.GONE
-    }
-
-    private val dp get() = resources.displayMetrics.density
-
-    /** Иконка с подписью снизу — для нижней навигации и инструментов редактора. */
-    private fun iconItem(parent: LinearLayout, icon: Int, label: String, onClick: () -> Unit) =
-        TextView(this).apply {
-            text = label
-            gravity = Gravity.CENTER
-            textSize = 11f
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_medium)
-            setCompoundDrawablesWithIntrinsicBounds(0, icon, 0, 0)
-            compoundDrawablePadding = (2 * dp).toInt()
-            setPadding(0, (6 * dp).toInt(), 0, (6 * dp).toInt())
-            val out = android.util.TypedValue()
-            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, out, true)
-            setBackgroundResource(out.resourceId)
-            setOnClickListener { onClick() }
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            parent.addView(this)
-            setItemActive(this, false)
-        }
-
-    private fun setItemActive(v: TextView, active: Boolean) {
-        val c = ColorStateList.valueOf(getColor(if (active) R.color.accent else R.color.muted))
-        v.setTextColor(c)
-        v.compoundDrawableTintList = c
-    }
-
-    private fun buildBottomNav() {
-        val noDoc = tr("Сначала откройте PDF", "Open a PDF first")
-        val read = iconItem(bottomNav, R.drawable.ic_book, tr("Читать", "Read")) {
-            if (document == null) pickPdf.launch(arrayOf("application/pdf"))
-        }
-        setItemActive(read, true)
-        iconItem(bottomNav, R.drawable.ic_pencil, tr("Правка", "Edit")) {
-            if (document == null) toast(noDoc) else enterEditor(currentPage())
-        }
-        iconItem(bottomNav, R.drawable.ic_printer, tr("Печать", "Print")) {
-            if (document == null) toast(noDoc) else printDocument()
-        }
-        iconItem(bottomNav, R.drawable.ic_tag, tr("Этикетка", "Label")) {
-            if (document == null) toast(noDoc) else printLabels()
-        }
-    }
-
-    // ------------------------------------------------------------------ редактор
-
     private fun buildToolbar() {
-        fun tool(t: Tool, icon: Int, label: String) { toolButtons[t] = iconItem(toolBar, icon, label) { setTool(t) } }
-        tool(Tool.MOVE, R.drawable.ic_hand_move, tr("Двигать", "Move"))
-        tool(Tool.PEN, R.drawable.ic_pencil, tr("Ручка", "Pen"))
-        tool(Tool.MARKER, R.drawable.ic_highlight, tr("Маркер", "Marker"))
-        tool(Tool.TEXT, R.drawable.ic_typography, tr("Текст", "Text"))
-        moreButton = iconItem(toolBar, R.drawable.ic_dots, tr("Ещё", "More")) { showMoreSheet() }
+        fun button(label: String, onClick: () -> Unit) = MaterialButton(
+            this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { onClick() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (6 * resources.displayMetrics.density).toInt() }
+            toolBar.addView(this)
+        }
+        fun toolButton(t: Tool, label: String) { toolButtons[t] = button(label) { setTool(t) } }
+
+        toolButton(Tool.MOVE, tr("✋ Двигать", "✋ Move"))
+        toolButton(Tool.PEN, tr("✏️ Ручка", "✏️ Pen"))
+        toolButton(Tool.MARKER, tr("🖍 Маркер", "🖍 Highlighter"))
+        toolButton(Tool.TEXT, tr("T Текст", "T Text"))
+        toolButton(Tool.FIX_TEXT, tr("🩹 Исправить", "🩹 Fix text"))
+        button(tr("✍️ Подпись", "✍️ Signature")) { signatureAction() }
+        button(tr("🖼 Картинка", "🖼 Image")) { pickImage.launch("image/*") }
+        button(tr("🎨 Цвет", "🎨 Color")) { chooseColor() }
+        btnUndo = button(tr("↶ Отменить", "↶ Undo")) {
+            session?.undo(); editor.select(null); editor.invalidate(); updateEditorButtons()
+        }
+        btnDelete = button(tr("🗑 Удалить", "🗑 Delete")) {
+            val sel = editor.selected ?: return@button
+            session?.remove(sel)
+            editor.select(null)
+            editor.invalidate()
+            updateEditorButtons()
+        }
+        button(tr("📝 Формы", "📝 Forms")) { showForms() }
+        button(tr("💾 Сохранить", "💾 Save")) { startSave() }
+        button(tr("🖨 Печать", "🖨 Print")) { printDocument() }
+        button(tr("🏷 Этикетка", "🏷 Label")) { printLabels() }
         setTool(Tool.MOVE)
-    }
-
-    private val palette = listOf(
-        Color.rgb(31, 31, 31), Color.rgb(24, 95, 165), Color.rgb(211, 47, 47),
-        Color.rgb(46, 125, 50), Color.rgb(255, 214, 0), Color.WHITE
-    )
-
-    private fun currentToolColor(): Int = when (editor.tool) {
-        Tool.PEN -> penColor
-        Tool.MARKER -> markerColor
-        else -> (editor.selected as? TextEdit)?.color ?: textColor
-    }
-
-    /** Ряд цветных кружков: виден для ручки, маркера, текста и выделенной надписи. */
-    private fun buildColorRow() {
-        colorRow.removeAllViews()
-        val show = editor.tool == Tool.PEN || editor.tool == Tool.MARKER || editor.tool == Tool.TEXT ||
-            editor.tool == Tool.FIX_TEXT || editor.selected is TextEdit
-        colorRow.visibility = if (show) View.VISIBLE else View.GONE
-        if (!show) return
-        val current = currentToolColor()
-        val size = (26 * dp).toInt()
-        for (c in palette) {
-            colorRow.addView(View(this).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(c)
-                    if (c == current) setStroke((3 * dp).toInt(), getColor(R.color.accent))
-                    else setStroke(max(1, dp.toInt()), getColor(R.color.hairline))
-                }
-                layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                    marginStart = (7 * dp).toInt(); marginEnd = (7 * dp).toInt()
-                }
-                contentDescription = "color"
-                setOnClickListener { applyColor(c) }
-            })
-        }
-    }
-
-    private fun applyColor(c: Int) {
-        when (editor.tool) {
-            Tool.PEN -> { penColor = c; editor.penColor = c }
-            Tool.MARKER -> { markerColor = c; editor.markerColor = c }
-            else -> {
-                textColor = c
-                (editor.selected as? TextEdit)?.let { t ->
-                    val old = t.color
-                    t.color = c
-                    session?.pushUndo { t.color = old }
-                    editor.invalidate()
-                }
-            }
-        }
-        buildColorRow()
-        updateEditorButtons()
     }
 
     private fun setTool(t: Tool) {
         editor.tool = t
-        editor.penColor = penColor
-        editor.markerColor = markerColor
-        toolButtons.forEach { (tool, b) -> setItemActive(b, tool == t) }
-        if (::moreButton.isInitialized) setItemActive(moreButton, t == Tool.FIX_TEXT)
-        buildColorRow()
+        val active = ColorStateList.valueOf(Color.argb(60, 33, 150, 243))
+        val none = ColorStateList.valueOf(Color.TRANSPARENT)
+        toolButtons.forEach { (tool, b) -> b.backgroundTintList = if (tool == t) active else none }
         if (t == Tool.FIX_TEXT) toast(tr("Выделите пальцем старый текст — он будет закрашен, затем впишите новый", "Drag over the old text — it will be covered, then type the new text"))
     }
 
-    /** «Ещё»: редкие действия редактора в нижней шторке. */
-    private fun showMoreSheet() {
-        val sheet = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, (8 * dp).toInt(), 0, (16 * dp).toInt())
-        }
-        fun row(icon: Int, label: String, action: () -> Unit) {
-            list.addView(TextView(this).apply {
-                text = label
-                textSize = 16f
-                setTextColor(getColor(R.color.ink))
-                typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_regular)
-                gravity = Gravity.CENTER_VERTICAL
-                setCompoundDrawablesWithIntrinsicBounds(icon, 0, 0, 0)
-                compoundDrawablePadding = (16 * dp).toInt()
-                compoundDrawableTintList = ColorStateList.valueOf(getColor(R.color.ink))
-                setPadding((24 * dp).toInt(), (14 * dp).toInt(), (24 * dp).toInt(), (14 * dp).toInt())
-                val out = android.util.TypedValue()
-                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
-                setBackgroundResource(out.resourceId)
-                setOnClickListener { sheet.dismiss(); action() }
-            })
-        }
-        row(R.drawable.ic_eraser, tr("Исправить текст", "Fix text")) { setTool(Tool.FIX_TEXT) }
-        row(R.drawable.ic_signature, tr("Подпись", "Signature")) { signatureAction() }
-        row(R.drawable.ic_photo, tr("Картинка", "Image")) { pickImage.launch("image/*") }
-        row(R.drawable.ic_forms, tr("Заполнить форму", "Fill in form")) { showForms() }
-        row(R.drawable.ic_device_floppy, tr("Сохранить копию", "Save a copy")) { startSave() }
-        row(R.drawable.ic_printer, tr("Печать", "Print")) { printDocument() }
-        row(R.drawable.ic_tag, tr("Этикетка", "Label")) { printLabels() }
-        sheet.setContentView(list)
-        sheet.show()
-    }
-
     private fun updateEditorButtons() {
-        btnDelete.visibility = if (editor.selected != null) View.VISIBLE else View.GONE
-        btnUndo.alpha = if (session?.canUndo == true) 1f else 0.35f
+        btnDelete.isEnabled = editor.selected != null
+        btnUndo.isEnabled = session?.canUndo == true
     }
 
     private fun enterEditor(page: Int) {
@@ -675,7 +562,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                 toast(tr("Не удалось сопоставить страницы документа", "Could not match the document pages")); return@launch
             }
             editor.session = session
-            showScreen(Screen.EDITOR)
+            recycler.visibility = View.GONE
+            pageLabel.visibility = View.GONE
+            editorRoot.visibility = View.VISIBLE
+            editorOpenedFlag = true
+            supportActionBar?.hide()
             showEditorPage(page)
         }
     }
@@ -686,7 +577,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         if (index < 0 || index >= doc.pageCount) return
         val (w, h) = doc.pageSizes[index]
         editor.showPage(index, w, h, doc.cached(index))
-        editorPageLabel.text = tr("Стр. ${index + 1} из ${doc.pageCount}", "Page ${index + 1} of ${doc.pageCount}")
+        editorPageLabel.text = getString(R.string.page_of, index + 1, doc.pageCount)
         updateEditorButtons()
         lifecycleScope.launch {
             if (doc.cached(index) == null) {
@@ -716,8 +607,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     }
 
     private fun hideEditor() {
+        editorOpenedFlag = false
         editor.select(null)
-        showScreen(Screen.VIEWER)
+        editorRoot.visibility = View.GONE
+        recycler.visibility = View.VISIBLE
+        supportActionBar?.show()
     }
 
     // --- EditorView.Listener
@@ -772,10 +666,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         updateEditorButtons()
     }
 
-    override fun onSelectionChanged(selected: Edit?) {
-        updateEditorButtons()
-        if (::colorRow.isInitialized) buildColorRow()
-    }
+    override fun onSelectionChanged(selected: Edit?) = updateEditorButtons()
 
     override fun onChanged() = updateEditorButtons()
 
@@ -820,6 +711,37 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
     }
 
     private fun fmt(v: Float) = if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString()
+
+    private fun chooseColor() {
+        val names = arrayOf(tr("Чёрный", "Black"), tr("Синий", "Blue"), tr("Красный", "Red"), tr("Зелёный", "Green"), tr("Жёлтый", "Yellow"), tr("Белый", "White"))
+        val colors = intArrayOf(
+            Color.BLACK, Color.rgb(20, 60, 200), Color.rgb(211, 47, 47),
+            Color.rgb(46, 125, 50), Color.rgb(255, 214, 0), Color.WHITE
+        )
+        val target = when (editor.tool) {
+            Tool.PEN -> tr("ручки", "Pen")
+            Tool.MARKER -> tr("маркера", "Highlighter")
+            else -> tr("текста", "Text")
+        }
+        AlertDialog.Builder(this)
+            .setTitle(tr("Цвет $target", "$target color"))
+            .setItems(names) { _, i ->
+                when (editor.tool) {
+                    Tool.PEN -> editor.penColor = colors[i]
+                    Tool.MARKER -> editor.markerColor = colors[i]
+                    else -> {
+                        textColor = colors[i]
+                        (editor.selected as? TextEdit)?.let { t ->
+                            val old = t.color
+                            t.color = colors[i]
+                            session?.pushUndo { t.color = old }
+                            editor.invalidate()
+                        }
+                    }
+                }
+            }
+            .show()
+    }
 
     private fun signatureAction() {
         val saved = BitmapStore.loadSignature(this)
@@ -1019,278 +941,86 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     private fun printLabels() {
         if (document == null) return
-        labelFromEditor = editorRoot.visibility == View.VISIBLE
-        val page = if (labelFromEditor) editor.page else currentPage()
-        labelPagesText = (page + 1).toString()
-        labelCopies = 1
-        showScreen(Screen.LABEL)
-        refreshLabelScreen()
-    }
-
-    private fun closeLabelScreen() {
-        previewJob?.cancel()
-        if (labelFromEditor) {
-            showScreen(Screen.EDITOR)
-        } else {
-            showScreen(Screen.VIEWER)
-            updatePageLabel()
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            return
         }
+        showLabelDialog()
     }
-
-    private val labelPrefs get() = getSharedPreferences("label", MODE_PRIVATE)
-
-    private fun labelSettings(): LabelSettings {
-        val p = labelPrefs
-        return LabelSettings(
-            widthMm = p.getInt("w", 100), heightMm = p.getInt("h", 150),
-            media = LabelSettings.Media.values()[p.getInt("media", 0).coerceIn(0, 2)],
-            density = p.getInt("density", 8),
-            copies = labelCopies,
-            dither = p.getBoolean("dither", false),
-            rotate180 = p.getBoolean("rot180", false),
-            invert = p.getBoolean("invert", false),
-            shiftXmm = p.getInt("sx", 0), shiftYmm = p.getInt("sy", 0)
-        )
-    }
-
-    private fun labelRotate(s: LabelSettings, pw: Float, ph: Float): Boolean {
-        val labelLandscape = s.widthMm > s.heightMm
-        val pageLandscape = pw > ph
-        return s.widthMm != s.heightMm && pw != ph && labelLandscape != pageLandscape
-    }
-
-    private fun hasBtPermission() = Build.VERSION.SDK_INT < 31 ||
-        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
     @android.annotation.SuppressLint("MissingPermission")
-    private fun pairedPrinters(): List<BluetoothDevice> {
-        val a = getSystemService(BluetoothManager::class.java)?.adapter ?: return emptyList()
-        if (!hasBtPermission() || !a.isEnabled) return emptyList()
-        return try {
-            a.bondedDevices.orEmpty().sortedByDescending { d ->
+    private fun showLabelDialog(useCrop: Boolean = false) {
+        val doc = document ?: return
+        val btAdapter = getSystemService(BluetoothManager::class.java)?.adapter
+        if (btAdapter == null) { toast(tr("На устройстве нет Bluetooth", "This device has no Bluetooth")); return }
+        if (!btAdapter.isEnabled) { toast(tr("Включите Bluetooth и повторите", "Turn on Bluetooth and try again")); return }
+        val devices = try {
+            btAdapter.bondedDevices.orEmpty().sortedByDescending { d ->
                 val n = (d.name ?: "").lowercase()
                 n.contains("xp") || n.contains("print") || n.contains("420")
             }
-        } catch (_: SecurityException) { emptyList() }
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    private fun deviceName(d: BluetoothDevice) = try { d.name } catch (_: SecurityException) { null } ?: d.address
-
-    /** Страницы, которые уйдут на печать. */
-    private fun labelPages(): List<Int> {
-        val doc = document ?: return emptyList()
-        val crop = labelCrop
-        return if (labelUseCrop && crop != null) listOf(crop.first) else parsePages(labelPagesText, doc.pageCount)
-    }
-
-    private fun labelRow(title: String, value: String, valueAccent: Boolean = false, onClick: (() -> Unit)?): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = (44 * dp).toInt()
-            if (onClick != null) {
-                val out = android.util.TypedValue()
-                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, out, true)
-                setBackgroundResource(out.resourceId)
-                setOnClickListener { onClick() }
-            }
-        }
-        row.addView(TextView(this).apply {
-            text = title
-            textSize = 14f
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_regular)
-            setTextColor(getColor(R.color.muted))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        row.addView(TextView(this).apply {
-            text = value
-            textSize = 14f
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_medium)
-            setTextColor(getColor(if (valueAccent) R.color.accent else R.color.ink))
-        })
-        return row
-    }
-
-    private fun refreshLabelScreen() {
-        val doc = document ?: return
-        val s = labelSettings()
-        labelRows.removeAllViews()
-
-        // принтер
-        val btAdapter = getSystemService(BluetoothManager::class.java)?.adapter
-        val printers = pairedPrinters()
-        val savedAddr = labelPrefs.getString("addr", null)
-        val printer = printers.firstOrNull { it.address == savedAddr } ?: printers.firstOrNull()
-        val printerValue = when {
-            btAdapter == null -> tr("Нет Bluetooth", "No Bluetooth")
-            !hasBtPermission() -> tr("Дать доступ", "Allow access")
-            !btAdapter.isEnabled -> tr("Bluetooth выключен", "Bluetooth is off")
-            printer == null -> tr("Не найден", "Not found")
-            else -> deviceName(printer)
-        }
-        labelRows.addView(labelRow(tr("Принтер", "Printer"), printerValue, printer == null) {
-            when {
-                btAdapter == null -> {}
-                !hasBtPermission() -> btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                !btAdapter.isEnabled -> startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
-                printers.isEmpty() -> showPrinterNotFound()
-                else -> AlertDialog.Builder(this)
-                    .setTitle(tr("Принтер", "Printer"))
-                    .setItems(printers.map { deviceName(it) }.toTypedArray()) { _, i ->
-                        labelPrefs.edit().putString("addr", printers[i].address).apply()
-                        refreshLabelScreen()
-                    }
-                    .show()
-            }
-        })
-
-        // размер
-        labelRows.addView(labelRow(tr("Размер", "Size"), "${s.widthMm} × ${s.heightMm} " + tr("мм", "mm")) { chooseLabelSize() })
-
-        // область
-        val crop = labelCrop
-        val areaValue = if (labelUseCrop && crop != null)
-            tr("Стр. ${crop.first + 1}, ", "P. ${crop.first + 1}, ") +
-                "%.0f×%.0f ".format(crop.second.width() * CropView.MM_PER_PT, crop.second.height() * CropView.MM_PER_PT) + tr("мм", "mm")
-        else tr("Вся страница", "Whole page")
-        labelRows.addView(labelRow(tr("Область", "Area"), areaValue, true) {
-            val options = arrayOf(tr("Вся страница", "Whole page"), tr("Выбрать область…", "Select area…"))
+        } catch (e: SecurityException) { emptyList() }
+        if (devices.isEmpty()) {
             AlertDialog.Builder(this)
-                .setTitle(tr("Что печатать", "What to print"))
-                .setItems(options) { _, i ->
-                    if (i == 0) { labelUseCrop = false; refreshLabelScreen() }
-                    else openCrop(labelCrop?.first ?: labelPages().firstOrNull() ?: currentPage())
+                .setTitle(tr("Принтер не найден", "Printer not found"))
+                .setMessage(tr("Сначала подключите принтер в настройках телефона: Bluetooth → Поиск устройств → ", "First pair the printer in phone settings: Bluetooth → Pair new device → ") +
+                    tr("выберите принтер (обычно «XP-420B» или «Printer»). PIN-код, если спросит: 0000 или 1234.", "choose the printer (usually “XP-420B” or “Printer”). PIN, if asked: 0000 or 1234."))
+                .setPositiveButton(tr("Открыть настройки", "Open settings")) { _, _ ->
+                    startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
                 }
+                .setNegativeButton(android.R.string.cancel, null)
                 .show()
-        })
-
-        // страницы (только для печати целых страниц)
-        if (!(labelUseCrop && crop != null)) {
-            val pagesValue = if (labelPagesText.isBlank()) tr("Все (${doc.pageCount})", "All (${doc.pageCount})") else labelPagesText
-            labelRows.addView(labelRow(tr("Страницы", "Pages"), pagesValue) {
-                val input = EditText(this).apply {
-                    setText(labelPagesText)
-                    hint = tr("Все (или, например, 1-3,5)", "All (or e.g. 1-3,5)")
-                }
-                AlertDialog.Builder(this)
-                    .setTitle(tr("Страницы", "Pages"))
-                    .setView(padded(input))
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        labelPagesText = input.text.toString().trim()
-                        refreshLabelScreen()
-                    }
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .show()
-            })
+            return
         }
 
-        // копии: − N +
-        val copiesRow = labelRow(tr("Копий", "Copies"), "", false, null) as LinearLayout
-        copiesRow.removeViewAt(1)
-        fun stepper(icon: Int, delta: Int) = android.widget.ImageButton(this).apply {
-            setImageResource(icon)
-            val out = android.util.TypedValue()
-            context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, out, true)
-            setBackgroundResource(out.resourceId)
-            contentDescription = if (delta > 0) "+" else "−"
-            layoutParams = LinearLayout.LayoutParams((40 * dp).toInt(), (40 * dp).toInt())
-            setOnClickListener {
-                labelCopies = (labelCopies + delta).coerceIn(1, 999)
-                refreshLabelScreen()
-            }
-        }
-        copiesRow.addView(stepper(R.drawable.ic_minus, -1))
-        copiesRow.addView(TextView(this).apply {
-            text = labelCopies.toString()
-            gravity = Gravity.CENTER
-            minWidth = (28 * dp).toInt()
-            textSize = 14f
-            typeface = androidx.core.content.res.ResourcesCompat.getFont(context, R.font.onest_medium)
-            setTextColor(getColor(R.color.ink))
-        })
-        copiesRow.addView(stepper(R.drawable.ic_plus, +1))
-        labelRows.addView(copiesRow)
-
-        // дополнительные настройки
-        labelRows.addView(labelRow(tr("Настройки печати", "Print settings"), "›") { showLabelAdvanced() })
-
-        updateLabelPreview()
-    }
-
-    private fun showPrinterNotFound() {
-        AlertDialog.Builder(this)
-            .setTitle(tr("Принтер не найден", "Printer not found"))
-            .setMessage(tr("Сначала подключите принтер в настройках телефона: Bluetooth → Поиск устройств → ", "First pair the printer in phone settings: Bluetooth → Pair new device → ") +
-                tr("выберите принтер (обычно «XP-420B» или «Printer»). PIN-код, если спросит: 0000 или 1234.", "choose the printer (usually “XP-420B” or “Printer”). PIN, if asked: 0000 or 1234."))
-            .setPositiveButton(tr("Открыть настройки", "Open settings")) { _, _ ->
-                startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun chooseLabelSize() {
-        val presets = listOf(100 to 150, 100 to 100, 100 to 70, 75 to 120, 58 to 40, 40 to 30)
-        val items = presets.map { "${it.first} × ${it.second} " + tr("мм", "mm") } + tr("Свой размер…", "Custom size…")
-        AlertDialog.Builder(this)
-            .setTitle(tr("Размер этикетки", "Label size"))
-            .setItems(items.toTypedArray()) { _, i ->
-                if (i < presets.size) {
-                    labelPrefs.edit().putInt("w", presets[i].first).putInt("h", presets[i].second).apply()
-                    refreshLabelScreen()
-                } else customLabelSize()
-            }
-            .show()
-    }
-
-    private fun customLabelSize() {
-        val s = labelSettings()
-        fun num(v: Int, hint: String) = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(v.toString())
-            this.hint = hint
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        val w = num(s.widthMm, tr("ширина", "width"))
-        val h = num(s.heightMm, tr("высота", "height"))
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(w)
-            addView(TextView(this@MainActivity).apply { text = "  ×  " })
-            addView(h)
-        }
-        AlertDialog.Builder(this)
-            .setTitle(tr("Размер этикетки, мм", "Label size, mm"))
-            .setView(padded(row))
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                val wv = w.text.toString().toIntOrNull()?.coerceIn(10, 115) ?: s.widthMm
-                val hv = h.text.toString().toIntOrNull()?.coerceIn(10, 1000) ?: s.heightMm
-                if (wv * LabelSettings.DOTS_PER_MM > LabelSettings.MAX_WIDTH_DOTS) {
-                    toast(tr("Ширина обрезана до 108 мм — больше головка не печатает", "Width limited to 108 mm — the print head is no wider"))
-                }
-                labelPrefs.edit().putInt("w", wv).putInt("h", hv).apply()
-                refreshLabelScreen()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun showLabelAdvanced() {
-        val p = labelPrefs
+        val p = getSharedPreferences("label", MODE_PRIVATE)
+        val dp = resources.displayMetrics.density
         fun num(value: Int, hint: String) = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
             setText(value.toString())
             this.hint = hint
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
+        fun row(vararg views: View) = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            views.forEach { addView(it) }
+        }
         fun small(text: String) = TextView(this).apply { this.text = text; setPadding((6 * dp).toInt(), 0, (6 * dp).toInt(), 0) }
-        val spMedia = Spinner(this).apply {
+
+        val savedAddr = p.getString("addr", null)
+        val names = devices.map { d -> (try { d.name } catch (_: SecurityException) { null } ?: d.address) }
+        val spDevice = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
+            setSelection(devices.indexOfFirst { it.address == savedAddr }.coerceAtLeast(0))
+        }
+
+        val etW = num(p.getInt("w", 100), tr("ширина", "width"))
+        val etH = num(p.getInt("h", 150), tr("высота", "height"))
+        val presets = listOf(100 to 150, 100 to 100, 100 to 70, 75 to 120, 58 to 40, 40 to 30)
+        val spPreset = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
-                listOf(tr("Этикетки с зазором", "Labels with gap"), tr("Сплошная лента", "Continuous roll"), tr("С чёрной меткой", "Black mark")))
+                listOf(tr("Готовые размеры…", "Presets…")) + presets.map { tr("${it.first}×${it.second} мм", "${it.first}×${it.second} mm") })
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    if (pos > 0) { etW.setText(presets[pos - 1].first.toString()); etH.setText(presets[pos - 1].second.toString()) }
+                }
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            }
+        }
+
+        val mediaNames = listOf(tr("Этикетки с зазором", "Labels with gap"), tr("Сплошная лента", "Continuous roll"), tr("С чёрной меткой", "Black mark"))
+        val spMedia = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, mediaNames)
             setSelection(p.getInt("media", 0).coerceIn(0, 2))
         }
+        val etPages = EditText(this).apply {
+            hint = tr("Все (или, например, 1-3,5)", "All (or e.g. 1-3,5)")
+            setText(if (doc.pageCount == 1) "" else (currentPage() + 1).toString())
+        }
+        val etCopies = num(1, tr("копий", "copies"))
         val spDensity = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item,
                 (0..15).map { tr("Насыщенность: $it", "Darkness: $it") })
@@ -1299,78 +1029,88 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val cbDither = CheckBox(this).apply { text = tr("Сглаживание (для фото и серых оттенков)", "Dithering (for photos and grey shades)"); isChecked = p.getBoolean("dither", false) }
         val cbRotate = CheckBox(this).apply { text = tr("Перевернуть на 180°", "Rotate 180°"); isChecked = p.getBoolean("rot180", false) }
         val cbInvert = CheckBox(this).apply { text = tr("Инвертировать (если печатается негатив)", "Invert (if it prints a negative)"); isChecked = p.getBoolean("invert", false) }
-        val etX = num(p.getInt("sx", 0), "X")
-        val etY = num(p.getInt("sy", 0), "Y")
+        val etShiftX = num(p.getInt("sx", 0), "X")
+        val etShiftY = num(p.getInt("sy", 0), "Y")
+
+        val crop = labelCrop
+        val cbCrop = CheckBox(this).apply {
+            text = if (crop == null) tr("Только выделенная область (не выбрана)", "Selected area only (none selected)")
+                else tr("Только выделенная область: стр. ${crop.first + 1}, ", "Selected area only: p. ${crop.first + 1}, ") +
+                    tr("%.0f×%.0f мм", "%.0f×%.0f mm").format(crop.second.width() * CropView.MM_PER_PT, crop.second.height() * CropView.MM_PER_PT)
+            isEnabled = crop != null
+            isChecked = crop != null && (useCrop || p.getBoolean("useCrop", false))
+        }
+        val pagesLabel = label(tr("Страницы", "Pages"))
+        fun syncPages() {
+            val v = if (cbCrop.isChecked) View.GONE else View.VISIBLE
+            pagesLabel.visibility = v; etPages.visibility = v
+        }
+        cbCrop.setOnCheckedChangeListener { _, _ -> syncPages() }
+        syncPages()
+
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(cbCrop)
+            addView(label(tr("Принтер", "Printer"))); addView(spDevice)
+            addView(label(tr("Размер этикетки, мм", "Label size, mm"))); addView(row(etW, small("×"), etH)); addView(spPreset)
             addView(label(tr("Бумага", "Media"))); addView(spMedia)
+            addView(pagesLabel); addView(etPages)
+            addView(row(small(tr("Копий:", "Copies:")), etCopies))
             addView(spDensity)
             addView(cbDither); addView(cbRotate); addView(cbInvert)
             addView(label(tr("Сдвиг изображения, мм (если печатает не по центру)", "Image offset, mm (if print is off-center)")))
-            addView(LinearLayout(this@MainActivity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(small("X")); addView(etX); addView(small("Y")); addView(etY)
-            })
+            addView(row(small("X"), etShiftX, small("Y"), etShiftY))
         }
-        AlertDialog.Builder(this)
-            .setTitle(tr("Настройки печати", "Print settings"))
-            .setView(ScrollView(this).apply { addView(padded(box)) })
-            .setPositiveButton(android.R.string.ok) { _, _ ->
+
+        fun collect(): LabelSettings {
+                val w = etW.text.toString().toIntOrNull()?.coerceIn(10, 115) ?: 100
+                val h = etH.text.toString().toIntOrNull()?.coerceIn(10, 1000) ?: 150
+                val settings = LabelSettings(
+                    widthMm = w, heightMm = h,
+                    media = LabelSettings.Media.values()[spMedia.selectedItemPosition],
+                    density = spDensity.selectedItemPosition,
+                    copies = etCopies.text.toString().toIntOrNull()?.coerceIn(1, 999) ?: 1,
+                    dither = cbDither.isChecked,
+                    rotate180 = cbRotate.isChecked,
+                    invert = cbInvert.isChecked,
+                    shiftXmm = etShiftX.text.toString().toIntOrNull() ?: 0,
+                    shiftYmm = etShiftY.text.toString().toIntOrNull() ?: 0
+                )
                 p.edit()
+                    .putString("addr", devices[spDevice.selectedItemPosition].address)
+                    .putBoolean("useCrop", cbCrop.isChecked)
+                    .putInt("w", w).putInt("h", h)
                     .putInt("media", spMedia.selectedItemPosition)
-                    .putInt("density", spDensity.selectedItemPosition)
-                    .putBoolean("dither", cbDither.isChecked)
-                    .putBoolean("rot180", cbRotate.isChecked)
-                    .putBoolean("invert", cbInvert.isChecked)
-                    .putInt("sx", etX.text.toString().toIntOrNull() ?: 0)
-                    .putInt("sy", etY.text.toString().toIntOrNull() ?: 0)
+                    .putInt("density", settings.density)
+                    .putBoolean("dither", settings.dither)
+                    .putBoolean("rot180", settings.rotate180)
+                    .putBoolean("invert", settings.invert)
+                    .putInt("sx", settings.shiftXmm).putInt("sy", settings.shiftYmm)
                     .apply()
-                refreshLabelScreen()
+                return settings
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle(tr("Печать на принтер этикеток", "Print to label printer"))
+            .setView(ScrollView(this).apply { addView(padded(box)) })
+            .setPositiveButton(tr("Печать", "Print")) { _, _ ->
+                val settings = collect()
+                val device = devices[spDevice.selectedItemPosition]
+                val region = if (cbCrop.isChecked) labelCrop else null
+                val pages = if (region != null) listOf(region.first)
+                    else parsePages(etPages.text.toString(), doc.pageCount)
+                if (pages.isEmpty()) { toast(tr("Не понял, какие страницы печатать", "Could not understand which pages to print")); return@setPositiveButton }
+                if (settings.widthMm * LabelSettings.DOTS_PER_MM > LabelSettings.MAX_WIDTH_DOTS) {
+                    toast(tr("Ширина обрезана до 108 мм — больше головка не печатает", "Width limited to 108 mm — the print head is no wider"))
+                }
+                runLabelJob(btAdapter, device, settings, pages, region?.second)
+            }
+            .setNeutralButton(tr("Выбрать область", "Select area")) { _, _ ->
+                collect()
+                openCrop(labelCrop?.first ?: currentPage())
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-    }
-
-    /** Превью первой этикетки: та же раскладка, что пойдёт на принтер, в меньшем разрешении. */
-    private fun updateLabelPreview() {
-        val doc = document ?: return
-        val s = labelSettings()
-        val index = labelPages().firstOrNull() ?: run { labelPreview.setImageDrawable(null); return }
-        val region = if (labelUseCrop) labelCrop?.second else null
-        val size = doc.pageSizes[index]
-        val pw = region?.width() ?: size.first.toFloat()
-        val ph = region?.height() ?: size.second.toFloat()
-        val rotate = labelRotate(s, pw, ph)
-        val w = s.widthDots / 2
-        val h = s.heightDots / 2
-        val edits = session
-        previewJob?.cancel()
-        previewJob = lifecycleScope.launch {
-            val (bmp, matrix) = doc.renderForPrint(index, max(w, 1), max(h, 1), rotate, region) ?: return@launch
-            val c = Canvas(bmp)
-            c.concat(matrix)
-            EditRenderer.draw(c, edits, index)
-            labelPreview.setImageBitmap(bmp)
-        }
-    }
-
-    private fun startLabelPrint() {
-        val btAdapter = getSystemService(BluetoothManager::class.java)?.adapter
-        when {
-            btAdapter == null -> { toast(tr("На устройстве нет Bluetooth", "This device has no Bluetooth")); return }
-            !hasBtPermission() -> { btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT); return }
-            !btAdapter.isEnabled -> { toast(tr("Включите Bluetooth и повторите", "Turn on Bluetooth and try again")); return }
-        }
-        val printers = pairedPrinters()
-        val savedAddr = labelPrefs.getString("addr", null)
-        val printer = printers.firstOrNull { it.address == savedAddr } ?: printers.firstOrNull()
-        if (printer == null) { showPrinterNotFound(); return }
-        labelPrefs.edit().putString("addr", printer.address).apply()
-        val pages = labelPages()
-        if (pages.isEmpty()) { toast(tr("Не понял, какие страницы печатать", "Could not understand which pages to print")); return }
-        val region = if (labelUseCrop) labelCrop?.second else null
-        runLabelJob(btAdapter!!, printer, labelSettings(), pages, region)
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -1396,7 +1136,9 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
                             val size = doc.pageSizes[index]
                             val pw = region?.width() ?: size.first.toFloat()
                             val ph = region?.height() ?: size.second.toFloat()
-                            val rotate = labelRotate(settings, pw, ph)
+                            val labelLandscape = settings.widthMm > settings.heightMm
+                            val pageLandscape = pw > ph
+                            val rotate = settings.widthMm != settings.heightMm && pw != ph && labelLandscape != pageLandscape
                             val (bmp, matrix) = doc.renderForPrint(index, w, h, rotate, region)
                                 ?: throw IOException(tr("документ закрыт", "document closed"))
                             // несохранённые правки дорисовываем в главном потоке (там живут кисти рендерера)
@@ -1425,7 +1167,11 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     private fun openCrop(page: Int) {
         if (document == null) return
-        showScreen(Screen.CROP)
+        recycler.visibility = View.GONE
+        pageLabel.visibility = View.GONE
+        editorRoot.visibility = View.GONE
+        cropRoot.visibility = View.VISIBLE
+        supportActionBar?.hide()
         showCropPage(page)
         toast(tr("Растяните рамку за углы или нарисуйте новую пальцем. Два пальца — увеличить", "Drag the frame corners or draw a new one. Two fingers to zoom"))
     }
@@ -1436,7 +1182,7 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
         val (w, h) = doc.pageSizes[index]
         val initial = labelCrop?.takeIf { it.first == index }?.second
         cropView.showPage(index, w, h, doc.cached(index), initial)
-        cropPageLabel.text = tr("Стр. ${index + 1} из ${doc.pageCount}", "Page ${index + 1} of ${doc.pageCount}")
+        cropPageLabel.text = getString(R.string.page_of, index + 1, doc.pageCount)
         if (doc.cached(index) == null) {
             lifecycleScope.launch {
                 val width = min(max(cropView.width, resources.displayMetrics.widthPixels) * 3 / 2, 2048)
@@ -1448,11 +1194,19 @@ class MainActivity : AppCompatActivity(), EditorView.Listener {
 
     private fun updateCropLabel() {}
 
-    /** Выбор области всегда открывается с экрана этикетки — туда и возвращаемся. */
     private fun closeCrop() {
-        showScreen(Screen.LABEL)
-        refreshLabelScreen()
+        cropRoot.visibility = View.GONE
+        if (editor.session != null && editor.page >= 0 && editorWasOpen) {
+            editorRoot.visibility = View.VISIBLE
+        } else {
+            recycler.visibility = View.VISIBLE
+            updatePageLabel()
+            supportActionBar?.show()
+        }
     }
+
+    private val editorWasOpen get() = editorOpenedFlag
+    private var editorOpenedFlag = false
 
     private fun confirmDiscard(action: () -> Unit) {
         if (session?.hasChanges != true) { action(); return }

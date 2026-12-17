@@ -8,8 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        // Своё имя пакета (com.example.* Play Защита считает подозрительным)
-        applicationId = "com.techno11chocco.pdfreader"
+        applicationId = "com.example.pdfreader"
         minSdk = 26
         targetSdk = 34
         // Номер сборки GitHub растёт с каждым запуском — каждый APK новее предыдущего.
